@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
 require_once(__DIR__ . '/locallib.php');
 
-use mod_peerreviewstudio\local\ai\client;
+use mod_peerreviewstudio\local\instance_settings;
 
 /**
  * Activity form for Peer Review Studio.
@@ -235,12 +235,7 @@ class mod_peerreviewstudio_mod_form extends moodleform_mod {
      * @return string String key: available, turned off for the course, or no provider.
      */
     protected function ai_status_key(): string {
-        $client = client::instance();
-        if (!$client->is_allowed_in_course((int)$this->get_course()->id)) {
-            return 'aidisabledincourse';
-        }
-
-        return $client->is_available() ? 'aiavailablestatus' : 'ainotconfigured';
+        return instance_settings::ai_status_key((int)$this->get_course()->id);
     }
 
     /**
@@ -396,135 +391,12 @@ class mod_peerreviewstudio_mod_form extends moodleform_mod {
     public function validation($data, $files): array {
         $errors = parent::validation($data, $files);
 
-        if ((int)($data['reviewcountrequired'] ?? 0) < 1) {
-            $errors['reviewcountrequired'] = get_string('reviewcountrequiredmin', 'mod_peerreviewstudio');
-        }
-        if ((int)($data['reviewsreceivedtarget'] ?? 0) < 1) {
-            $errors['reviewsreceivedtarget'] = get_string('reviewsreceivedtargetmin', 'mod_peerreviewstudio');
-        }
-
-        $reminderdays = (int)($data['reviewreminderdays'] ?? 0);
-        $reassigndays = (int)($data['reviewreassigndays'] ?? 0);
-        if ($reminderdays < 0) {
-            $errors['reviewreminderdays'] = get_string('followupdaysnonnegative', 'mod_peerreviewstudio');
-        }
-        if ($reassigndays < 0) {
-            $errors['reviewreassigndays'] = get_string('followupdaysnonnegative', 'mod_peerreviewstudio');
-        }
-        if ($reminderdays > 0 && $reassigndays > 0 && $reassigndays <= $reminderdays) {
-            $errors['reviewreassigndays'] = get_string('reassignafterreminder', 'mod_peerreviewstudio');
-        }
-
-        $submissionmax = (float)($data['grademaxsubmission'] ?? 0);
-        $reviewmax = (float)($data['grademaxreview'] ?? 0);
-        if ($submissionmax < 0) {
-            $errors['grademaxsubmission'] = get_string('gradecannotbenegative', 'mod_peerreviewstudio');
-        }
-        if ($reviewmax < 0) {
-            $errors['grademaxreview'] = get_string('gradecannotbenegative', 'mod_peerreviewstudio');
-        }
-        if (empty($errors['gradepass']) && (float)($data['gradepass'] ?? 0) > $submissionmax + $reviewmax) {
-            $errors['gradepass'] = get_string('gradepassgreaterthangrade', 'grades', $submissionmax + $reviewmax);
-        }
-
-        if (!empty($data['aireviewenabled'])) {
-            $aistatus = $this->ai_status_key();
-            if ($aistatus !== 'aiavailablestatus') {
-                $errors['aireviewenabled'] = get_string($aistatus, 'mod_peerreviewstudio');
-            }
-            $weight = (float)($data['aigradeweight'] ?? 0);
-            if ($weight < 0 || $weight > 100) {
-                $errors['aigradeweight'] = get_string('aigradeweightrange', 'mod_peerreviewstudio');
-            }
-        }
-
-        if (($data['workflowmode'] ?? 'scheduled') === 'scheduled') {
-            // Scheduled mode derives the phases from the dates: without a
-            // close date the review phase never starts, and without a review
-            // due date feedback is never released to authors.
-            if (empty($data['timeclose'])) {
-                $errors['timeclose'] = get_string('scheduledrequiresclose', 'mod_peerreviewstudio');
-            } else if (!empty($data['timeopen']) && (int)$data['timeclose'] <= (int)$data['timeopen']) {
-                $errors['timeclose'] = get_string('timecloseafteropen', 'mod_peerreviewstudio');
-            }
-            if (empty($data['timereviewdue'])) {
-                $errors['timereviewdue'] = get_string('scheduledrequiresreviewdue', 'mod_peerreviewstudio');
-            } else if (!empty($data['timeclose']) && (int)$data['timereviewdue'] <= (int)$data['timeclose']) {
-                $errors['timereviewdue'] = get_string('timereviewdueafterclose', 'mod_peerreviewstudio');
-            }
-        }
-
-        return $errors + $this->validate_rubric($data);
-    }
-
-    /**
-     * Validate the rubric part of the form.
-     *
-     * @param array $data Submitted form data.
-     * @return array Errors keyed by form field.
-     */
-    protected function validate_rubric(array $data): array {
-        $errors = [];
-
-        // A criterion with a label and no level at all is not part of the
-        // extracted definition, so it is reported here instead of being
-        // dropped without a word.
-        for ($criterionslot = 1; $criterionslot <= 5; $criterionslot++) {
-            if (trim((string)($data['rubriccriterionlabel_' . $criterionslot] ?? '')) === '') {
-                continue;
-            }
-            $haslevel = false;
-            for ($levelslot = 1; $levelslot <= 4; $levelslot++) {
-                if (trim((string)($data['rubriclevellabel_' . $criterionslot . '_' . $levelslot] ?? '')) !== '') {
-                    $haslevel = true;
-                }
-            }
-            if (!$haslevel) {
-                $errors['rubriccriterionlabel_' . $criterionslot] = get_string('rubriccriterionminlevels', 'mod_peerreviewstudio');
-            }
-        }
-
-        $rubricdefinition = peerreviewstudio_extract_rubric_definition_from_form($data);
-        if (!$rubricdefinition) {
-            if (!$errors) {
-                $errors['rubriccriterionlabel_1'] = get_string('rubricmusthavecriterion', 'mod_peerreviewstudio');
-            }
-            return $errors;
-        }
-
-        foreach ($rubricdefinition as $criterion) {
-            $field = 'rubriccriterionlabel_' . $criterion['slot'];
-            // The weight is stored with a minimum of 0.1: a smaller value is
-            // rejected rather than raised without telling the teacher.
-            $weightfield = 'rubriccriterionweight_' . $criterion['slot'];
-            if (isset($data[$weightfield]) && (float)$data[$weightfield] < 0.1) {
-                $errors[$weightfield] = get_string('rubriccriterionweightmin', 'mod_peerreviewstudio');
-            }
-            if (count($criterion['levels']) < 2) {
-                $errors[$field] = get_string('rubriccriterionminlevels', 'mod_peerreviewstudio');
-                continue;
-            }
-            $scores = array_column($criterion['levels'], 'score');
-            if (min($scores) < 0 || max($scores) <= 0) {
-                // A criterion nobody can score points on would never count.
-                $errors[$field] = get_string('rubriccriterionneedsscore', 'mod_peerreviewstudio');
-            }
-        }
-
-        // Once peer reviews store rubric answers, the rubric structure is
-        // locked: labels and scores may change but criteria and levels
-        // cannot be removed without orphaning existing feedback.
-        if (!empty($data['instance']) && peerreviewstudio_activity_has_rubric_answers((int)$data['instance'])) {
-            $current = peerreviewstudio_get_activity_rubric((int)$data['instance']);
-            if (count($rubricdefinition) < count($current)) {
-                $errors['rubriccriterionlabel_1'] = get_string('rubriclockedstructure', 'mod_peerreviewstudio');
-            } else {
-                foreach (array_values($current) as $index => $existingcriterion) {
-                    if (count($rubricdefinition[$index]['levels']) < count($existingcriterion['levels'])) {
-                        $errors['rubriccriterionlabel_' . $rubricdefinition[$index]['slot']] =
-                            get_string('rubriclockedstructure', 'mod_peerreviewstudio');
-                    }
-                }
+        // The rules live in a class shared with the other ways of creating
+        // an activity. An error core already reported on a field (the pass
+        // grade) is kept rather than replaced.
+        foreach (instance_settings::validate($data, (int)$this->get_course()->id) as $field => $error) {
+            if (!isset($errors[$field])) {
+                $errors[$field] = $error->out();
             }
         }
 

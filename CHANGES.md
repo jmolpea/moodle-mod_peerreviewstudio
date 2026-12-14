@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.0 (2026-12-14)
+
+### Added
+- **AI assistants can build Peer Review Studio activities through Pluginia
+  Connect.** When the Pluginia Connect plugin (`local_pluginiaconnect`) is
+  installed, its course-building connection can create and edit Peer Review
+  Studio activities from an instructional design: submission type, workflow
+  mode and dates, reviews per learner and per submission, reviewer matching
+  and pool, follow-up days, grades, AI second review and fallback with the
+  teacher's AI instructions, completion conditions and the rubric. Every
+  change goes through the connector's confirmation or approval in Moodle, and
+  the activity is checked with the same rules as the activity form. Site
+  settings are never read or written this way. Without Pluginia Connect
+  nothing changes.
+
+### Changed
+- The checks of the activity form now live in a class shared with Pluginia
+  Connect. The form, its fields and its messages are the same.
+
 ## 1.0.2 (2026-11-17)
 
 ### Added
