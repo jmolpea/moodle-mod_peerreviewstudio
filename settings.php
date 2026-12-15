@@ -48,4 +48,12 @@ if ($ADMIN->fulltree) {
             . html_writer::empty_tag('br') . html_writer::empty_tag('br')
             . get_string($available ? 'setting_aistatus_available' : 'setting_aistatus_unavailable', 'mod_peerreviewstudio', $links)
     ));
+
+    // AI requests recorded by versions before 1.1.0 may hold the reviewed
+    // submission under the reviewer's name; they belong to the AI subsystem.
+    $settings->add(new admin_setting_heading(
+        'mod_peerreviewstudio/ailegacyheading',
+        get_string('setting_ailegacy', 'mod_peerreviewstudio'),
+        get_string('setting_ailegacy_desc', 'mod_peerreviewstudio')
+    ));
 }

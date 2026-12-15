@@ -92,10 +92,13 @@ class provider implements
         // Optional AI second review: when a teacher enables it for an
         // activity, the content below is passed to the Moodle AI subsystem,
         // which sends it to the site's AI provider and keeps a record of the
-        // request for the user who wrote the content. Each request only
-        // carries content written by that user: the assessment of a peer
-        // review is sent without the reviewed submission. The plugin never
-        // adds user identities (names, emails) to that content.
+        // request for the user who wrote the content. From 1.1.0 each request
+        // only carries content written by that user: the assessment of a peer
+        // review is sent without the reviewed submission. Requests recorded by
+        // earlier versions may still hold the reviewed submission under the
+        // reviewer; the plugin does not delete AI subsystem data (see the
+        // privacy string and the settings page). The plugin never adds user
+        // identities (names, emails) to that content.
         $collection->add_subsystem_link('core_ai', [
             'activitycontext' => 'privacy:metadata:core_ai:activitycontext',
             'submissioncontent' => 'privacy:metadata:core_ai:submissioncontent',

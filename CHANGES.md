@@ -53,6 +53,27 @@
   released without a tutor checking it first, and that the option is off by
   default.
 
+### Upgrade notes for administrators
+- **AI requests recorded by earlier versions are not changed.** Before 1.1.0
+  the AI assessment of a peer review also carried the reviewed submission.
+  On a site that used the AI second review before upgrading, those requests
+  stay in the Moodle AI subsystem, recorded in the activity context under the
+  reviewer's name: they may hold another learner's work, and that learner's
+  data export or deletion request does not reach them. The plugin does not
+  delete data of the AI subsystem. To find them, look for "Generate text"
+  requests in the activity context in the site AI usage report, where the
+  Moodle version has one (Moodle 4.5 has none). If a data request needs them
+  removed, use the Moodle privacy tools: a data deletion request for the
+  reviewer removes all of that reviewer's AI requests (and the rest of the
+  reviewer's data), and deleting the activity context once it expires in the
+  data registry clears every AI request recorded in that activity. Requests
+  recorded from 1.1.0 on carry only the content of the user they are recorded
+  for. The plugin settings page shows the same note.
+- With separate groups, "Any eligible learner" now matches only within the
+  author's groups. A learner alone in their group gets no reviewer, so the
+  submission goes to the tutors, or to the AI fallback when it is enabled.
+  Choose "Only learners from different groups" to keep crossing groups.
+
 ## 1.0.2 (2026-11-17)
 
 ### Added
