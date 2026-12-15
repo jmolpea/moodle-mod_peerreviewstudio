@@ -237,7 +237,7 @@ final class access_test extends \advanced_testcase {
     }
 
     public function test_candidate_names_are_escaped_in_the_manual_assignment_list(): void {
-        global $PAGE;
+        global $DB, $PAGE;
 
         $generator = $this->getDataGenerator();
         $instance = $this->plugingenerator->create_instance(['course' => $this->course->id, 'autoassignenabled' => 0]);
@@ -245,10 +245,10 @@ final class access_test extends \advanced_testcase {
         $cm = get_fast_modinfo($this->course)->get_cm($instance->cmid);
         $context = \context_module::instance($cm->id);
         $author = $generator->create_and_enrol($this->course, 'student');
-        $candidate = $generator->create_and_enrol($this->course, 'student', [
-            'firstname' => '<script>alert(1)</script>Eve',
-            'lastname' => 'Doe',
-        ]);
+        $candidate = $generator->create_and_enrol($this->course, 'student', ['firstname' => 'Eve', 'lastname' => 'Doe']);
+        // Moodle cleans names typed in its forms; a name stored by another way (an external
+        // user source, for example) may still carry markup.
+        $DB->set_field('user', 'firstname', '<script>alert(1)</script>Eve', ['id' => $candidate->id]);
         $submission = $this->plugingenerator->create_submission($instance, $author->id);
         $this->plugingenerator->create_submission($instance, $candidate->id);
         $this->setUser($generator->create_and_enrol($this->course, 'editingteacher'));
