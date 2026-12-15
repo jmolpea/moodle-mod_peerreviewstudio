@@ -97,6 +97,48 @@ final class provider_test extends provider_testcase {
         }
     }
 
+    public function test_metadata_declares_every_personal_field_and_the_export_includes_the_dates(): void {
+        $collection = provider::get_metadata(new collection('mod_peerreviewstudio'));
+        $fields = [];
+        foreach ($collection->get_collection() as $item) {
+            if ($item instanceof \core_privacy\local\metadata\types\database_table) {
+                $fields[$item->get_name()] = array_keys($item->get_privacy_fields());
+            }
+        }
+        $expected = [
+            'peerreviewstudio_submissions' => [
+                'userid', 'status', 'onlinetext', 'timesubmitted', 'timecreated', 'timemodified', 'submissiongrade',
+                'reviewgrade', 'finalgrade', 'teachergradeoverride', 'aigrade', 'aifeedback', 'aitimegraded',
+                'timeescalated', 'timegradenotified',
+            ],
+            'peerreviewstudio_assignments' => [
+                'reviewerid', 'status', 'timeassigned', 'timenotified', 'timeopened', 'timereminded', 'timecompleted',
+                'timemodified',
+            ],
+            'peerreviewstudio_reviews' => [
+                'reviewerid', 'status', 'generalcomment', 'grade', 'timesubmitted', 'timecreated', 'timemodified',
+                'aireviewergrade', 'aireviewerfeedback', 'aitimegraded',
+            ],
+        ];
+        foreach ($expected as $table => $columns) {
+            $this->assertEqualsCanonicalizing($columns, $fields[$table], $table);
+        }
+
+        $this->export_context_data_for_user((int)$this->reviewer->id, $this->context, 'mod_peerreviewstudio');
+        $data = writer::with_context($this->context)->get_data([]);
+        foreach (['timecreated', 'timemodified', 'aitimegraded', 'timeescalated', 'timegradenotified'] as $field) {
+            $this->assertTrue(property_exists($data->submissions[0], $field), $field);
+        }
+        foreach (['timenotified', 'timemodified'] as $field) {
+            $this->assertTrue(property_exists($data->reviewsassigned[0], $field), $field);
+        }
+        foreach (['timecreated', 'timemodified', 'aitimegraded'] as $field) {
+            $this->assertTrue(property_exists($data->reviewsassigned[0]->review, $field), $field);
+        }
+        // Dates never set are exported empty, not as 1970.
+        $this->assertNull($data->submissions[0]->timeescalated);
+    }
+
     public function test_contexts_and_users_are_found_for_authors_and_reviewers(): void {
         $stranger = $this->getDataGenerator()->create_user();
 

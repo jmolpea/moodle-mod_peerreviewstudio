@@ -65,11 +65,10 @@ if ($action !== '') {
 
         case 'assign':
             require_capability('mod/peerreviewstudio:manageassignments', $context);
-            $assigned = peerreviewstudio_assign_submission_to_reviewer(
-                $activity,
-                (int)$submission->id,
-                required_param('reviewerid', PARAM_INT)
-            );
+            $reviewerid = required_param('reviewerid', PARAM_INT);
+            // In separate groups mode a tutor only picks reviewers from groups they can see.
+            $assigned = peerreviewstudio_can_access_submission_owner($cm, $context, $reviewerid)
+                && peerreviewstudio_assign_submission_to_reviewer($activity, (int)$submission->id, $reviewerid);
             redirect(
                 $pageurl,
                 get_string($assigned ? 'submissionmanualassigned' : 'submissionmanualassignfailed', 'mod_peerreviewstudio'),
@@ -109,7 +108,7 @@ $event = \mod_peerreviewstudio\event\submission_viewed::create([
 ]);
 $event->trigger();
 
-$assignments = peerreviewstudio_get_submission_assignments((int)$submission->id);
+$assignments = peerreviewstudio_get_visible_submission_assignments($cm, $context, (int)$submission->id);
 $reviewids = array_filter(array_map(static fn($assignment) => (int)$assignment->reviewid, $assignments));
 
 /** @var \mod_peerreviewstudio\output\renderer $renderer */
@@ -125,6 +124,6 @@ echo $renderer->submission_detail(
     peerreviewstudio_get_submission_files($context, (int)$submission->id),
     $assignments,
     peerreviewstudio_get_rubric_answers_by_review($reviewids),
-    peerreviewstudio_get_reviewer_candidates($activity, $submission)
+    peerreviewstudio_get_visible_reviewer_candidates($cm, $context, $activity, $submission)
 );
 echo $OUTPUT->footer();

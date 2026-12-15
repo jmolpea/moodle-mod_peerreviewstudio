@@ -18,6 +18,40 @@
 ### Changed
 - The checks of the activity form now live in a class shared with Pluginia
   Connect. The form, its fields and its messages are the same.
+- **The AI assessment of a peer review no longer receives the reviewed
+  submission.** That request is recorded by the Moodle AI subsystem for the
+  reviewer, so it used to keep a copy of the author's work that the author's
+  data export and deletion requests could not reach. The AI now judges the
+  review on its own (how specific, respectful and actionable it is, and
+  whether the rubric levels match the comments); the default reviewer prompt
+  and its help say so. The AI grading of the submission itself is unchanged.
+- **Separate groups.** When the activity uses separate groups and the reviewer
+  pool is "Any eligible learner", reviewers now come only from the author's
+  groups (learners in no group review each other). An explicitly chosen pool
+  ("same group" or "different groups") is kept as it is. In the tutor's
+  submission view, a tutor without access to every group only sees and picks
+  candidates from their own groups, and reviewers from other groups are shown
+  without their name.
+- Reviewers matched to a submission can download its files once the review
+  phase is open for them (or after completing the review), as in the activity
+  page; before, the file link also worked during the allocation phase.
+- A reviewer matching run is stored as a whole: if it fails half way nothing
+  is left half assigned, and the next run retries it.
+
+### Security and privacy
+- Learner names in the manual reviewer list are escaped.
+- New log events: submission updated, peer review updated (a review saved
+  again used to be logged as a new one), submission graded by AI (second
+  review or fallback), peer review assessed by AI, reviewer matching run by a
+  tutor, and AI policy accepted from the activity.
+- The privacy metadata and the data export now include every stored date
+  (created, modified, notified, escalated, AI graded). The privacy metadata
+  and the AI notice for learners say that the names of readable attached files
+  are sent to the AI, and that each AI request carries only the content of the
+  user it is recorded for.
+- The help of "Use AI review as fallback" states that the fallback grade is
+  released without a tutor checking it first, and that the option is off by
+  default.
 
 ## 1.0.2 (2026-11-17)
 

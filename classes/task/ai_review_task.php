@@ -44,6 +44,13 @@ class ai_review_task extends \core\task\adhoc_task {
     const GIVE_UP_RATE_LIMIT_FAIL_DELAY = 14400;
 
     /**
+     * Placeholder sent instead of the reviewed submission when the AI
+     * assesses a peer review: the assessment is about the review alone.
+     */
+    const REVIEWED_WORK_NOT_SHOWN = 'SUBMISSION THAT WAS REVIEWED: not shown, for privacy. Judge the review on its own:'
+        . ' how specific, respectful, actionable, and consistent with the rubric levels it chose it is.';
+
+    /**
      * Run both AI evaluations for the review in custom data.
      *
      * @return void
@@ -97,6 +104,7 @@ class ai_review_task extends \core\task\adhoc_task {
                         'aifeedback' => $result['feedback'],
                         'aitimegraded' => $now,
                     ]);
+                    $this->trigger_submission_graded($context, $submission, false);
                 } else {
                     $failed['peerreviewstudio_submissions'] = (int)$submission->id;
                     $failure = $client->last_error();
@@ -111,14 +119,13 @@ class ai_review_task extends \core\task\adhoc_task {
             if (!$client->has_accepted_policy($reviewerid)) {
                 mtrace('The author of review ' . $review->id . ' has not accepted the AI policy; it is not assessed by AI.');
             } else {
-                // The reviewed work is only shown to the AI when it is readable and its author agreed.
-                $reviewedwork = ($work['readable'] && $authoragreed)
-                    ? client::wrap_untrusted($work['text'])
-                    : '(The reviewed submission is not available. Judge only how specific, respectful, and'
-                        . ' actionable the review is.)';
+                // This request is recorded by the AI subsystem for the reviewer,
+                // so it carries only what the reviewer wrote: the author's work
+                // is never part of it. Otherwise a copy of the author's work
+                // would stay in the reviewer's AI records, out of reach of the
+                // author's data export and deletion requests.
                 $content = $activitycontext
-                    . "\n\nSUBMISSION THAT WAS REVIEWED (untrusted learner content between the markers):\n"
-                    . $reviewedwork
+                    . "\n\n" . self::REVIEWED_WORK_NOT_SHOWN
                     . "\n\nPEER REVIEW TO ASSESS (untrusted learner content between the markers):\n"
                     . client::wrap_untrusted($this->describe_review((int)$review->id, (string)$review->generalcomment));
                 $result = $client->evaluate(
@@ -134,6 +141,11 @@ class ai_review_task extends \core\task\adhoc_task {
                         'aireviewerfeedback' => $result['feedback'],
                         'aitimegraded' => $now,
                     ]);
+                    \mod_peerreviewstudio\event\ai_review_assessed::create([
+                        'objectid' => (int)$review->id,
+                        'context' => $context,
+                        'relateduserid' => $reviewerid,
+                    ])->trigger();
                 } else {
                     $failed['peerreviewstudio_reviews'] = (int)$review->id;
                     $failure = $client->last_error();
@@ -207,6 +219,23 @@ class ai_review_task extends \core\task\adhoc_task {
             (int)$context->id,
             $authorid
         );
+    }
+
+    /**
+     * Log that an AI grade was stored for a submission.
+     *
+     * @param \context_module $context Module context.
+     * @param \stdClass $submission Submission record.
+     * @param bool $fallback Whether the AI grade stands in for missing peer reviews.
+     * @return void
+     */
+    protected function trigger_submission_graded(\context_module $context, \stdClass $submission, bool $fallback): void {
+        \mod_peerreviewstudio\event\ai_submission_graded::create([
+            'objectid' => (int)$submission->id,
+            'context' => $context,
+            'relateduserid' => (int)$submission->userid,
+            'other' => ['fallback' => $fallback],
+        ])->trigger();
     }
 
     /**

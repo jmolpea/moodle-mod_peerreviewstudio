@@ -101,6 +101,7 @@ class ai_fallback_review_task extends ai_review_task {
                 'aifeedback' => $result['feedback'],
                 'aitimegraded' => time(),
             ]);
+            $this->trigger_submission_graded($context, $submission, true);
         }
 
         // The AI review stands in for the missing peer reviews: the

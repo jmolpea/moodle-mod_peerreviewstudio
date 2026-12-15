@@ -932,7 +932,11 @@ class renderer extends \plugin_renderer_base {
             $out .= html_writer::tag('p', $this->str('dashboardnoreviewers'), ['class' => 'peerreviewstudio-muted']);
         }
         foreach ($assignments as $assignment) {
-            $reviewer = (int)$assignment->reviewerid > 0 ? s(fullname($assignment)) : $this->str('deletedreviewer');
+            if (!empty($assignment->reviewerhidden)) {
+                $reviewer = $this->str('reviewerothergroup');
+            } else {
+                $reviewer = (int)$assignment->reviewerid > 0 ? s(fullname($assignment)) : $this->str('deletedreviewer');
+            }
             if ((string)$assignment->status === 'completed' && $assignment->reviewid) {
                 $review = (object) [
                     'grade' => $assignment->grade,
@@ -982,7 +986,8 @@ class renderer extends \plugin_renderer_base {
             if ($candidates['eligible']) {
                 $options = [];
                 foreach ($candidates['eligible'] as $candidate) {
-                    $options[(int)$candidate->userid] = fullname($candidate);
+                    // The core select helper does not escape option labels.
+                    $options[(int)$candidate->userid] = s(fullname($candidate));
                 }
                 $out .= html_writer::start_tag('form', [
                     'method' => 'post',

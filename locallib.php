@@ -841,6 +841,12 @@ function peerreviewstudio_save_submission(
         $event->trigger();
 
         peerreviewstudio_send_notification($activity, 'submissionreceived', $userid);
+    } else {
+        \mod_peerreviewstudio\event\submission_updated::create([
+            'objectid' => $record->id,
+            'context' => $context ?? peerreviewstudio_get_activity_context((int)$activity->id),
+            'userid' => $userid,
+        ])->trigger();
     }
 
     if (!empty($activity->autoassignenabled)) {
@@ -1532,8 +1538,12 @@ function peerreviewstudio_get_reviewer_candidates(stdClass $activity, stdClass $
     ]);
 
     $poolmode = (string)($activity->reviewpoolmode ?? 'any');
+    // In separate groups mode learners only work with their own groups, so
+    // the open pool keeps reviewers inside the author's groups (learners in
+    // no group review each other). A pool chosen explicitly is kept as is.
+    $separategroups = $poolmode === 'any' && groups_get_activity_groupmode($cm) == SEPARATEGROUPS;
     $memberships = [];
-    if ($poolmode !== 'any') {
+    if ($poolmode !== 'any' || $separategroups) {
         $memberships = peerreviewstudio_get_group_memberships((int)$activity->course, (int)$cm->groupingid);
     }
     $authorgroups = $memberships[(int)$submission->userid] ?? [];
@@ -1558,6 +1568,12 @@ function peerreviewstudio_get_reviewer_candidates(stdClass $activity, stdClass $
             if ($poolmode === 'differentgroup' && $shared) {
                 $reasons[] = 'samegroupblocked';
             }
+        } else if ($separategroups) {
+            $candidategroups = $memberships[(int)$candidate->userid] ?? [];
+            $samebucket = $authorgroups ? (bool)array_intersect($authorgroups, $candidategroups) : !$candidategroups;
+            if (!$samebucket) {
+                $reasons[] = 'groupmismatch';
+            }
         }
 
         if ($reasons) {
@@ -1580,6 +1596,35 @@ function peerreviewstudio_get_reviewer_candidates(stdClass $activity, stdClass $
  */
 function peerreviewstudio_get_eligible_reviewers_for_submission(stdClass $activity, stdClass $submission): array {
     return peerreviewstudio_get_reviewer_candidates($activity, $submission)['eligible'];
+}
+
+/**
+ * Reviewer candidates the current user (a tutor) may see and pick for one submission.
+ *
+ * In separate groups mode a tutor without access to every group only sees
+ * the candidates who share one of the tutor's groups.
+ *
+ * @param stdClass|cm_info $cm Course module.
+ * @param context_module $context Module context.
+ * @param stdClass $activity Activity record.
+ * @param stdClass $submission Submission record.
+ * @return array{eligible: stdClass[], ineligible: stdClass[]} As peerreviewstudio_get_reviewer_candidates().
+ */
+function peerreviewstudio_get_visible_reviewer_candidates(
+    $cm,
+    context_module $context,
+    stdClass $activity,
+    stdClass $submission
+): array {
+    $candidates = peerreviewstudio_get_reviewer_candidates($activity, $submission);
+    foreach (['eligible', 'ineligible'] as $key) {
+        $candidates[$key] = array_values(array_filter(
+            $candidates[$key],
+            static fn($candidate): bool => peerreviewstudio_can_access_submission_owner($cm, $context, (int)$candidate->userid)
+        ));
+    }
+
+    return $candidates;
 }
 
 /**
@@ -1881,6 +1926,9 @@ function peerreviewstudio_process_assignment_queue(stdClass $activity): int {
     }
 
     $created = 0;
+    // The assignments of a run and the queue updates are stored together:
+    // a run that fails half way leaves nothing behind and is simply retried.
+    $transaction = $DB->start_delegated_transaction();
     try {
         $queueentries = $DB->get_records('peerreviewstudio_queue', [
             'peerreviewstudioid' => $activity->id,
@@ -1922,11 +1970,61 @@ function peerreviewstudio_process_assignment_queue(stdClass $activity): int {
             ]);
             peerreviewstudio_update_submission_status($activity, (int)$submission->id);
         }
+        $transaction->allow_commit();
+    } catch (\Throwable $e) {
+        // Rolls the run back and throws the error again.
+        $transaction->rollback($e);
     } finally {
         $lock->release();
     }
 
     return $created;
+}
+
+/**
+ * Run the reviewer matching now at a tutor's request, and log it.
+ *
+ * @param stdClass $activity Activity record.
+ * @param context_module $context Module context.
+ * @return int Number of assignments created.
+ */
+function peerreviewstudio_tutor_process_assignment_queue(stdClass $activity, context_module $context): int {
+    $created = peerreviewstudio_process_assignment_queue($activity);
+
+    \mod_peerreviewstudio\event\assignment_queue_processed::create([
+        'objectid' => (int)$activity->id,
+        'context' => $context,
+        'other' => ['created' => $created],
+    ])->trigger();
+
+    return $created;
+}
+
+/**
+ * Record that a learner accepts the site AI policy from the activity, log
+ * it, and queue the AI evaluations that were waiting for it.
+ *
+ * @param stdClass $activity Activity record.
+ * @param context_module $context Module context.
+ * @param int $userid Learner accepting the policy.
+ * @return bool Whether the acceptance was recorded.
+ */
+function peerreviewstudio_accept_ai_policy(stdClass $activity, context_module $context, int $userid): bool {
+    $client = \mod_peerreviewstudio\local\ai\client::instance();
+    if ($client->has_accepted_policy($userid)) {
+        return true;
+    }
+    if (!$client->accept_policy($userid, (int)$context->id)) {
+        return false;
+    }
+
+    \mod_peerreviewstudio\event\ai_policy_accepted::create([
+        'context' => $context,
+        'userid' => $userid,
+    ])->trigger();
+    peerreviewstudio_queue_pending_ai_reviews($activity, $userid);
+
+    return true;
 }
 
 /**
@@ -2404,6 +2502,35 @@ function peerreviewstudio_get_submission_assignments(int $submissionid): array {
 }
 
 /**
+ * Return the reviewer assignments of one submission as the current user (a
+ * tutor) may see them.
+ *
+ * In separate groups mode a tutor without access to every group does not
+ * see the identity of reviewers outside the tutor's groups: those rows come
+ * back with 'reviewerhidden' set and no name.
+ *
+ * @param stdClass|cm_info $cm Course module.
+ * @param context_module $context Module context.
+ * @param int $submissionid Submission id.
+ * @return stdClass[] As peerreviewstudio_get_submission_assignments(), plus 'reviewerhidden'.
+ */
+function peerreviewstudio_get_visible_submission_assignments($cm, context_module $context, int $submissionid): array {
+    $namefields = \core_user\fields::get_name_fields();
+    $assignments = peerreviewstudio_get_submission_assignments($submissionid);
+    foreach ($assignments as $assignment) {
+        $assignment->reviewerhidden = (int)$assignment->reviewerid > 0
+            && !peerreviewstudio_can_access_submission_owner($cm, $context, (int)$assignment->reviewerid);
+        if ($assignment->reviewerhidden) {
+            foreach ($namefields as $field) {
+                $assignment->{$field} = '';
+            }
+        }
+    }
+
+    return $assignments;
+}
+
+/**
  * Record the first time a reviewer opened the work assigned to them.
  *
  * @param stdClass $assignment Assignment record.
@@ -2544,14 +2671,17 @@ function peerreviewstudio_save_review(
         peerreviewstudio_refresh_submission_grade($activity, (int)$reviewersubmission->id);
     }
 
-    $transaction->allow_commit();
-
-    $event = \mod_peerreviewstudio\event\review_submitted::create([
+    // A review saved again for the same assignment replaces the stored one.
+    $eventclass = $existingid ? \mod_peerreviewstudio\event\review_updated::class
+        : \mod_peerreviewstudio\event\review_submitted::class;
+    $event = $eventclass::create([
         'objectid' => $record->id,
         'context' => peerreviewstudio_get_activity_context((int)$activity->id),
         'userid' => $reviewerid,
     ]);
     $event->trigger();
+
+    $transaction->allow_commit();
 
     peerreviewstudio_notify_grade_released($activity, (int)$assignment->submissionid);
     peerreviewstudio_update_completion_state($activity, $reviewerid);
@@ -2715,6 +2845,52 @@ function peerreviewstudio_can_access_submission_owner($cm, context_module $conte
     $ownergroups = array_keys(groups_get_all_groups((int)$cm->course, $ownerid, (int)$cm->groupingid, 'g.id'));
 
     return (bool)array_intersect($mygroups, $ownergroups);
+}
+
+/**
+ * Whether the current user may download the files of one submission.
+ *
+ * The author always may. A tutor may when they can see the author. A
+ * reviewer matched to the submission may once they can see the work in the
+ * activity page: when the review phase is open for an assignment still to
+ * do, or after completing the review.
+ *
+ * @param stdClass|cm_info $cm Course module.
+ * @param context_module $context Module context.
+ * @param stdClass $submission Submission record of the activity of $cm.
+ * @return bool
+ */
+function peerreviewstudio_can_download_submission_files($cm, context_module $context, stdClass $submission): bool {
+    global $DB, $USER;
+
+    if ((int)$submission->userid > 0 && (int)$submission->userid === (int)$USER->id) {
+        return true;
+    }
+    if (
+        has_capability('mod/peerreviewstudio:viewreport', $context)
+            && peerreviewstudio_can_access_submission_owner($cm, $context, (int)$submission->userid)
+    ) {
+        return true;
+    }
+    if (!has_capability('mod/peerreviewstudio:review', $context)) {
+        return false;
+    }
+
+    $statuses = $DB->get_fieldset_select(
+        'peerreviewstudio_assignments',
+        'status',
+        "submissionid = :submissionid AND reviewerid = :reviewerid AND status IN ('assigned', 'completed')",
+        ['submissionid' => $submission->id, 'reviewerid' => (int)$USER->id]
+    );
+    if (in_array('completed', $statuses, true)) {
+        return true;
+    }
+    if (!in_array('assigned', $statuses, true)) {
+        return false;
+    }
+    $activity = $DB->get_record('peerreviewstudio', ['id' => $submission->peerreviewstudioid], '*', MUST_EXIST);
+
+    return peerreviewstudio_phase_allows_reviews($activity);
 }
 
 /**

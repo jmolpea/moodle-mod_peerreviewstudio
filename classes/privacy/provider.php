@@ -49,20 +49,27 @@ class provider implements
             'status' => 'privacy:metadata:peerreviewstudio_submissions:status',
             'onlinetext' => 'privacy:metadata:peerreviewstudio_submissions:onlinetext',
             'timesubmitted' => 'privacy:metadata:peerreviewstudio_submissions:timesubmitted',
+            'timecreated' => 'privacy:metadata:peerreviewstudio_submissions:timecreated',
+            'timemodified' => 'privacy:metadata:peerreviewstudio_submissions:timemodified',
             'submissiongrade' => 'privacy:metadata:peerreviewstudio_submissions:submissiongrade',
             'reviewgrade' => 'privacy:metadata:peerreviewstudio_submissions:reviewgrade',
             'finalgrade' => 'privacy:metadata:peerreviewstudio_submissions:finalgrade',
             'teachergradeoverride' => 'privacy:metadata:peerreviewstudio_submissions:teachergradeoverride',
             'aigrade' => 'privacy:metadata:peerreviewstudio_submissions:aigrade',
             'aifeedback' => 'privacy:metadata:peerreviewstudio_submissions:aifeedback',
+            'aitimegraded' => 'privacy:metadata:peerreviewstudio_submissions:aitimegraded',
+            'timeescalated' => 'privacy:metadata:peerreviewstudio_submissions:timeescalated',
+            'timegradenotified' => 'privacy:metadata:peerreviewstudio_submissions:timegradenotified',
         ], 'privacy:metadata:peerreviewstudio_submissions');
         $collection->add_database_table('peerreviewstudio_assignments', [
             'reviewerid' => 'privacy:metadata:peerreviewstudio_assignments:reviewerid',
             'status' => 'privacy:metadata:peerreviewstudio_assignments:status',
             'timeassigned' => 'privacy:metadata:peerreviewstudio_assignments:timeassigned',
+            'timenotified' => 'privacy:metadata:peerreviewstudio_assignments:timenotified',
             'timeopened' => 'privacy:metadata:peerreviewstudio_assignments:timeopened',
             'timereminded' => 'privacy:metadata:peerreviewstudio_assignments:timereminded',
             'timecompleted' => 'privacy:metadata:peerreviewstudio_assignments:timecompleted',
+            'timemodified' => 'privacy:metadata:peerreviewstudio_assignments:timemodified',
         ], 'privacy:metadata:peerreviewstudio_assignments');
         $collection->add_database_table('peerreviewstudio_reviews', [
             'reviewerid' => 'privacy:metadata:peerreviewstudio_reviews:reviewerid',
@@ -70,8 +77,11 @@ class provider implements
             'generalcomment' => 'privacy:metadata:peerreviewstudio_reviews:generalcomment',
             'grade' => 'privacy:metadata:peerreviewstudio_reviews:grade',
             'timesubmitted' => 'privacy:metadata:peerreviewstudio_reviews:timesubmitted',
+            'timecreated' => 'privacy:metadata:peerreviewstudio_reviews:timecreated',
+            'timemodified' => 'privacy:metadata:peerreviewstudio_reviews:timemodified',
             'aireviewergrade' => 'privacy:metadata:peerreviewstudio_reviews:aireviewergrade',
             'aireviewerfeedback' => 'privacy:metadata:peerreviewstudio_reviews:aireviewerfeedback',
+            'aitimegraded' => 'privacy:metadata:peerreviewstudio_reviews:aitimegraded',
         ], 'privacy:metadata:peerreviewstudio_reviews');
         $collection->add_database_table('peerreviewstudio_r_answers', [
             'commenttext' => 'privacy:metadata:peerreviewstudio_r_answers:commenttext',
@@ -82,8 +92,10 @@ class provider implements
         // Optional AI second review: when a teacher enables it for an
         // activity, the content below is passed to the Moodle AI subsystem,
         // which sends it to the site's AI provider and keeps a record of the
-        // request for the user who wrote the content. The plugin never adds
-        // user identities (names, emails) to that content.
+        // request for the user who wrote the content. Each request only
+        // carries content written by that user: the assessment of a peer
+        // review is sent without the reviewed submission. The plugin never
+        // adds user identities (names, emails) to that content.
         $collection->add_subsystem_link('core_ai', [
             'activitycontext' => 'privacy:metadata:core_ai:activitycontext',
             'submissioncontent' => 'privacy:metadata:core_ai:submissioncontent',
@@ -195,12 +207,17 @@ class provider implements
                         'context' => $context,
                     ]),
                     'timesubmitted' => transform::datetime((int)$submission->timesubmitted),
+                    'timecreated' => self::optional_datetime($submission->timecreated),
+                    'timemodified' => self::optional_datetime($submission->timemodified),
                     'submissiongrade' => $submission->submissiongrade,
                     'reviewgrade' => $submission->reviewgrade,
                     'finalgrade' => $submission->finalgrade,
                     'teachergradeoverride' => $submission->teachergradeoverride,
                     'aigrade' => $submission->aigrade,
                     'aifeedback' => $submission->aifeedback,
+                    'aitimegraded' => self::optional_datetime($submission->aitimegraded),
+                    'timeescalated' => self::optional_datetime($submission->timeescalated),
+                    'timegradenotified' => self::optional_datetime($submission->timegradenotified),
                     'feedbackreceived' => array_values(array_map([self::class, 'export_review'], $received)),
                 ];
                 writer::with_context($context)->export_area_files(
@@ -222,9 +239,11 @@ class provider implements
                 $data->reviewsassigned[] = (object) [
                     'status' => $assignment->status,
                     'timeassigned' => transform::datetime((int)$assignment->timeassigned),
+                    'timenotified' => self::optional_datetime($assignment->timenotified),
                     'timeopened' => $assignment->timeopened ? transform::datetime((int)$assignment->timeopened) : null,
                     'timereminded' => $assignment->timereminded ? transform::datetime((int)$assignment->timereminded) : null,
                     'timecompleted' => $assignment->timecompleted ? transform::datetime((int)$assignment->timecompleted) : null,
+                    'timemodified' => self::optional_datetime($assignment->timemodified),
                     'review' => $review ? self::export_review($review, true) : null,
                 ];
             }
@@ -265,11 +284,24 @@ class provider implements
             ], $answers)),
         ];
         if ($own) {
+            $export->timecreated = self::optional_datetime($review->timecreated);
+            $export->timemodified = self::optional_datetime($review->timemodified);
             $export->aireviewergrade = $review->aireviewergrade;
             $export->aireviewerfeedback = $review->aireviewerfeedback;
+            $export->aitimegraded = self::optional_datetime($review->aitimegraded);
         }
 
         return $export;
+    }
+
+    /**
+     * Format a stored time for export, or null when it was never set.
+     *
+     * @param int|string|null $time Unix time, 0 when never set.
+     * @return string|null
+     */
+    protected static function optional_datetime($time): ?string {
+        return (int)$time > 0 ? transform::datetime((int)$time) : null;
     }
 
     /**

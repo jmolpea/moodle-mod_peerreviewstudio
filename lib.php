@@ -63,8 +63,9 @@ function peerreviewstudio_supports(string $feature): string|bool|null {
 /**
  * Serve submission files.
  *
- * Only the author, the reviewers matched to the submission, and tutors who
- * may see the author can download a submission file.
+ * Only the author, the reviewers matched to the submission (once they can
+ * review it), and tutors who may see the author can download a submission
+ * file: see peerreviewstudio_can_download_submission_files().
  *
  * @param stdClass $course Course.
  * @param stdClass|cm_info $cm Course module.
@@ -84,7 +85,7 @@ function peerreviewstudio_pluginfile(
     bool $forcedownload,
     array $options = [],
 ): bool {
-    global $DB, $USER;
+    global $DB;
 
     if ($context->contextlevel != CONTEXT_MODULE || $filearea !== 'submission_files') {
         return false;
@@ -103,21 +104,7 @@ function peerreviewstudio_pluginfile(
         'id' => $submissionid,
         'peerreviewstudioid' => $cm->instance,
     ]);
-    if (!$submission) {
-        return false;
-    }
-
-    $isowner = (int)$submission->userid === (int)$USER->id;
-    $istutor = has_capability('mod/peerreviewstudio:viewreport', $context)
-        && peerreviewstudio_can_access_submission_owner($cm, $context, (int)$submission->userid);
-    $isreviewer = !$isowner && !$istutor
-        && has_capability('mod/peerreviewstudio:review', $context)
-        && $DB->record_exists_select(
-            'peerreviewstudio_assignments',
-            "submissionid = :submissionid AND reviewerid = :reviewerid AND status IN ('assigned', 'completed')",
-            ['submissionid' => $submissionid, 'reviewerid' => (int)$USER->id]
-        );
-    if (!$isowner && !$istutor && !$isreviewer) {
+    if (!$submission || !peerreviewstudio_can_download_submission_files($cm, $context, $submission)) {
         return false;
     }
 

@@ -64,7 +64,7 @@ $islearner = $cansubmit || $canreview || has_capability('mod/peerreviewstudio:vi
 // Tutor action: run the reviewer matching now instead of waiting for cron.
 if (optional_param('processqueue', 0, PARAM_BOOL) && $canmanageassignments) {
     require_sesskey();
-    $created = peerreviewstudio_process_assignment_queue($activity);
+    $created = peerreviewstudio_tutor_process_assignment_queue($activity, $context);
     redirect($pageurl, get_string('queueprocessed', 'mod_peerreviewstudio', $created));
 }
 
@@ -75,8 +75,7 @@ $aiactive = ($cansubmit || $canreview) && $aiclient->is_enabled_for($activity);
 $aipolicyaccepted = $aiactive && $aiclient->has_accepted_policy((int)$USER->id);
 if ($aiactive && !$aipolicyaccepted && optional_param('acceptaipolicy', 0, PARAM_BOOL)) {
     require_sesskey();
-    $aiclient->accept_policy((int)$USER->id, (int)$context->id);
-    peerreviewstudio_queue_pending_ai_reviews($activity, (int)$USER->id);
+    peerreviewstudio_accept_ai_policy($activity, $context, (int)$USER->id);
     redirect(
         $pageurl,
         get_string('aipolicyaccepted', 'mod_peerreviewstudio'),

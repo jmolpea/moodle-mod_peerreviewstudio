@@ -135,6 +135,9 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertStringContainsString('Essay on tides', $requests[0]->prompt);
         $this->assertStringContainsString(client::wrap_untrusted('The moon pulls the sea'), $requests[0]->prompt);
         $this->assertStringContainsString('Solid explanation', $requests[1]->prompt);
+        // The assessment of the review is recorded for the reviewer: it never carries the author's work.
+        $this->assertStringNotContainsString('The moon pulls the sea', $requests[1]->prompt);
+        $this->assertStringContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $requests[1]->prompt);
         foreach ($requests as $request) {
             foreach ([$a, $b] as $user) {
                 $this->assertStringNotContainsString($user->email, $request->prompt);
@@ -149,6 +152,65 @@ final class ai_review_task_test extends \advanced_testcase {
         // Running the task again asks nothing: both assessments are stored.
         $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
         $this->assertCount(2, $this->ai->requests);
+    }
+
+    public function test_each_ai_request_only_carries_content_of_the_user_it_is_recorded_for(): void {
+        $this->ai->answer_with(55.0);
+        $instance = $this->plugingenerator->create_instance(['course' => $this->course->id, 'aireviewenabled' => 1]);
+        $a = $this->create_student();
+        $b = $this->create_student();
+        $suba = $this->plugingenerator->create_submission($instance, $a->id, 'Author paragraph about volcanoes');
+        $this->plugingenerator->create_submission($instance, $b->id, 'Reviewer paragraph about rivers');
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($instance->cmid)->id,
+            'component' => 'mod_peerreviewstudio',
+            'filearea' => 'submission_files',
+            'itemid' => $suba->id,
+            'filepath' => '/',
+            'filename' => 'author-notes.txt',
+        ], 'Magma chamber notes');
+        $review = $this->plugingenerator->create_review(
+            $instance,
+            $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id),
+            2,
+            'Clear structure'
+        );
+
+        $sink = $this->redirectEvents();
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+        $events = $sink->get_events();
+        $sink->close();
+
+        [$authorrequest, $reviewerrequest] = $this->ai->requests;
+        // The author's request: their text, their file name and its text.
+        $this->assertEquals($a->id, $authorrequest->userid);
+        $this->assertStringContainsString('volcanoes', $authorrequest->prompt);
+        $this->assertStringContainsString('author-notes.txt', $authorrequest->prompt);
+        $this->assertStringContainsString('Magma chamber notes', $authorrequest->prompt);
+        // The reviewer's request: the review, and nothing of the author's work.
+        $this->assertEquals($b->id, $reviewerrequest->userid);
+        $this->assertStringContainsString('Clear structure', $reviewerrequest->prompt);
+        foreach (['volcanoes', 'author-notes.txt', 'Magma chamber notes'] as $authorcontent) {
+            $this->assertStringNotContainsString($authorcontent, $reviewerrequest->prompt);
+        }
+
+        // Both stored AI results are logged, each about the learner concerned.
+        $logged = [];
+        foreach ($events as $event) {
+            $logged[get_class($event)] = $event;
+        }
+        $graded = $logged[\mod_peerreviewstudio\event\ai_submission_graded::class];
+        $this->assertEquals($suba->id, $graded->objectid);
+        $this->assertEquals($a->id, $graded->relateduserid);
+        $this->assertFalse($graded->other['fallback']);
+        $this->assertSame('u', $graded->crud);
+        $this->assertNotEmpty($graded->get_description());
+        $this->assertNotEmpty($graded->get_name());
+        $assessed = $logged[\mod_peerreviewstudio\event\ai_review_assessed::class];
+        $this->assertEquals($review->id, $assessed->objectid);
+        $this->assertEquals($b->id, $assessed->relateduserid);
+        $this->assertSame('u', $assessed->crud);
+        $this->assertInstanceOf(\moodle_url::class, $assessed->get_url());
     }
 
     public function test_a_failing_provider_fails_the_task_so_it_is_retried(): void {
@@ -228,7 +290,17 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertSame(1, peerreviewstudio_escalate_unresolved_submissions($activity));
         $this->assertCount(1, \core\task\manager::get_adhoc_tasks(ai_fallback_review_task::class));
 
+        $eventsink = $this->redirectEvents();
         $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+        $graded = array_values(array_filter(
+            $eventsink->get_events(),
+            static fn($event) => $event instanceof \mod_peerreviewstudio\event\ai_submission_graded
+        ));
+        $eventsink->close();
+        // The fallback grade is logged as such.
+        $this->assertCount(1, $graded);
+        $this->assertTrue($graded[0]->other['fallback']);
+        $this->assertEquals($a->id, $graded[0]->relateduserid);
 
         $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
         $this->assertSame('closed', $submission->status);
