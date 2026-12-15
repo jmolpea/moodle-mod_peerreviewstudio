@@ -104,6 +104,7 @@ final class restore_test extends \advanced_testcase {
             'grademaxreview' => 20,
             'completionsubmit' => 1,
             'aipromptsubmission' => 'Custom grading prompt',
+            'aishowreviewedwork' => 1,
         ]);
         $a = $generator->create_and_enrol($course, 'student');
         $b = $generator->create_and_enrol($course, 'student');
@@ -138,6 +139,7 @@ final class restore_test extends \advanced_testcase {
         $this->assertEqualsWithDelta(80.0, (float)$restored->grademaxsubmission, 0.0001);
         $this->assertSame(1, (int)$restored->completionsubmit);
         $this->assertSame('Custom grading prompt', $restored->aipromptsubmission);
+        $this->assertSame(1, (int)$restored->aishowreviewedwork);
 
         // Rubric: same shape, new ids.
         $oldrubric = peerreviewstudio_get_activity_rubric((int)$instance->id);
@@ -217,6 +219,8 @@ final class restore_test extends \advanced_testcase {
 
         $copy = $DB->get_record('peerreviewstudio', ['id' => $newcm->instance], '*', MUST_EXIST);
         $this->assertSame('scheduled', $copy->workflowmode);
+        // The option, off by default, stays off in the copy.
+        $this->assertSame(0, (int)$copy->aishowreviewedwork);
         $this->assertCount(3, peerreviewstudio_get_activity_rubric((int)$copy->id));
         $this->assertSame(0, $DB->count_records('peerreviewstudio_submissions', ['peerreviewstudioid' => $copy->id]));
         $this->assertSame(1, $DB->count_records('peerreviewstudio_submissions', ['peerreviewstudioid' => $instance->id]));

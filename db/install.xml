@@ -29,6 +29,7 @@
         <FIELD NAME="aireviewenabled" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="aigradeweight" TYPE="number" LENGTH="10" DECIMALS="5" NOTNULL="true" DEFAULT="30"/>
         <FIELD NAME="aifallbackenabled" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="aishowreviewedwork" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Whether the AI assessment of a peer review also receives the reviewed submission"/>
         <FIELD NAME="aipromptsubmission" TYPE="text" NOTNULL="false"/>
         <FIELD NAME="aipromptreviewer" TYPE="text" NOTNULL="false"/>
         <FIELD NAME="completionsubmit" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" COMMENT="Completion rule: the learner must submit work"/>

@@ -154,6 +154,64 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertCount(2, $this->ai->requests);
     }
 
+    public function test_the_reviewed_work_reaches_the_ai_only_with_the_option_on_and_the_author_agreeing(): void {
+        $this->ai->answer_with(70.0);
+
+        // Option on and the author agreed: the assessment of the review carries the work, as untrusted content.
+        $instance = $this->plugingenerator->create_instance([
+            'course' => $this->course->id,
+            'aireviewenabled' => 1,
+            'aishowreviewedwork' => 1,
+        ]);
+        $this->assertSame(1, (int)$this->plugingenerator->get_activity($instance)->aishowreviewedwork);
+        $a = $this->create_student();
+        $b = $this->create_student();
+        $suba = $this->plugingenerator->create_submission($instance, $a->id, 'Essay about coral reefs');
+        $this->plugingenerator->create_submission($instance, $b->id);
+        $review = $this->plugingenerator->create_review(
+            $instance,
+            $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id),
+            3,
+            'Good sources'
+        );
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        $this->assertCount(2, $this->ai->requests);
+        $reviewerrequest = $this->ai->requests[1];
+        $this->assertEquals($b->id, $reviewerrequest->userid);
+        $this->assertStringContainsString('Good sources', $reviewerrequest->prompt);
+        $this->assertStringContainsString('SUBMISSION THAT WAS REVIEWED', $reviewerrequest->prompt);
+        $this->assertStringContainsString(client::wrap_untrusted('Essay about coral reefs'), $reviewerrequest->prompt);
+        $this->assertStringNotContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $reviewerrequest->prompt);
+        $this->assertStringNotContainsString(fullname($a), $reviewerrequest->prompt);
+
+        // Option on, but the author has not accepted the AI policy: the work stays out.
+        $instance2 = $this->plugingenerator->create_instance([
+            'course' => $this->course->id,
+            'aireviewenabled' => 1,
+            'aishowreviewedwork' => 1,
+        ]);
+        $c = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $d = $this->create_student();
+        $subc = $this->plugingenerator->create_submission($instance2, $c->id, 'Essay about deserts');
+        $this->plugingenerator->create_submission($instance2, $d->id);
+        $review2 = $this->plugingenerator->create_review(
+            $instance2,
+            $this->plugingenerator->get_open_assignment((int)$subc->id, (int)$d->id),
+            2,
+            'Needs examples'
+        );
+        $this->run_task(new ai_review_task(), ['reviewid' => $review2->id]);
+
+        // Only the review was sent: nothing for the author, and the placeholder instead of the work.
+        $this->assertCount(3, $this->ai->requests);
+        $request = $this->ai->requests[2];
+        $this->assertEquals($d->id, $request->userid);
+        $this->assertStringContainsString('Needs examples', $request->prompt);
+        $this->assertStringNotContainsString('deserts', $request->prompt);
+        $this->assertStringContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $request->prompt);
+    }
+
     public function test_each_ai_request_only_carries_content_of_the_user_it_is_recorded_for(): void {
         $this->ai->answer_with(55.0);
         $instance = $this->plugingenerator->create_instance(['course' => $this->course->id, 'aireviewenabled' => 1]);

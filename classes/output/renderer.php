@@ -96,12 +96,16 @@ class renderer extends \plugin_renderer_base {
      *
      * @param bool $policyaccepted Whether the learner has accepted the site AI policy.
      * @param moodle_url $pageurl URL of the activity page.
+     * @param bool $showsreviewedwork Whether the AI assessment of a review also receives the reviewed work.
      * @return string
      */
-    public function ai_notice(bool $policyaccepted, moodle_url $pageurl): string {
+    public function ai_notice(bool $policyaccepted, moodle_url $pageurl, bool $showsreviewedwork = false): string {
+        // Learners are told whether their work also travels in their reviewers' AI requests.
+        $notice = $this->str('aiprivacynotice') . ' '
+            . $this->str($showsreviewedwork ? 'aiprivacynotice_reviewedwork' : 'aiprivacynotice_ownonly');
         if ($policyaccepted) {
             return $this->output->notification(
-                $this->str('aiprivacynotice'),
+                $notice,
                 \core\output\notification::NOTIFY_INFO,
                 false
             );
@@ -111,7 +115,7 @@ class renderer extends \plugin_renderer_base {
             'class' => 'peerreviewstudio-aipolicy',
             'aria-label' => get_string('aiusagepolicy', 'core_ai'),
         ]);
-        $out .= html_writer::tag('p', $this->str('aiprivacynotice'));
+        $out .= html_writer::tag('p', $notice);
         $out .= html_writer::tag('p', html_writer::tag('strong', $this->str('aipolicyrequired')));
         $out .= html_writer::tag(
             'details',

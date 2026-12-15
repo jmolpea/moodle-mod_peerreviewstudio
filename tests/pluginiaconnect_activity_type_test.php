@@ -229,6 +229,9 @@ final class pluginiaconnect_activity_type_test extends \advanced_testcase {
         $this->assertEquals(50, $current['grade_to_pass']);
         $this->assertTrue($current['completion_submit']);
         $this->assertFalse($current['ai_second_review']);
+        // New activities do not show the reviewed work to the AI.
+        $this->assertFalse($current['ai_show_reviewed_work']);
+        $this->assertSame(0, (int)$record->aishowreviewedwork);
         $this->assertSame('', $current['ai_review_instructions']);
         $this->assertSame('Grade the argument first.', $current['ai_reviewer_instructions']);
         $this->assertCount(2, $current['rubric']);

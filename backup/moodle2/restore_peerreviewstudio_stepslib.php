@@ -78,6 +78,11 @@ class restore_peerreviewstudio_activity_structure_step extends restore_activity_
         }
         // The restored activity releases its feedback again when due.
         $data->timegradesreleased = 0;
+        // Backups made before the option existed come from activities whose AI
+        // assessment of a review received the reviewed work: they keep it.
+        if (!isset($data->aishowreviewedwork)) {
+            $data->aishowreviewedwork = 1;
+        }
         $newitemid = $DB->insert_record('peerreviewstudio', $data);
         $this->apply_activity_instance($newitemid);
         $this->set_mapping('peerreviewstudio', $oldid, $newitemid);

@@ -55,6 +55,7 @@ class mod_peerreviewstudio_generator extends testing_module_generator {
             'grademaxreview' => 0,
             'aireviewenabled' => 0,
             'aifallbackenabled' => 0,
+            'aishowreviewedwork' => 0,
             'aigradeweight' => 30,
             'aipromptsubmission' => '',
             'aipromptreviewer' => '',

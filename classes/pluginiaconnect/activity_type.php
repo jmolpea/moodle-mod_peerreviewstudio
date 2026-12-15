@@ -64,6 +64,7 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
         'grade_to_pass' => 'gradepass',
         'ai_second_review' => 'aireviewenabled',
         'ai_fallback_review' => 'aifallbackenabled',
+        'ai_show_reviewed_work' => 'aishowreviewedwork',
         'ai_grade_weight' => 'aigradeweight',
         'ai_review_instructions' => 'aipromptsubmission',
         'ai_reviewer_instructions' => 'aipromptreviewer',
@@ -76,7 +77,7 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
 
     /** @var string[] Settings that hold a yes or no. */
     private const BOOLEANS = ['auto_assign_reviewers', 'avoid_reciprocal_reviews', 'ai_second_review', 'ai_fallback_review',
-        'completion_submit', 'completion_reviews'];
+        'ai_show_reviewed_work', 'completion_submit', 'completion_reviews'];
 
     /** @var string[] Settings that hold a whole number. */
     private const INTEGERS = ['reviews_per_learner', 'reviews_per_submission', 'reminder_after_days', 'reassign_after_days'];
@@ -232,6 +233,11 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
                     . 'the course. Default false.'),
                 'ai_fallback_review' => $flag('With ai_second_review: whether a submission that gets no peer review at '
                     . 'all is graded by the AI instead. Default false.'),
+                'ai_show_reviewed_work' => $flag('With ai_second_review: whether the AI also receives the reviewed '
+                    . 'submission when it assesses the quality of a peer review, so it can judge whether the review '
+                    . 'matches the work. The request is recorded under the reviewer\'s name, so a copy of the '
+                    . 'author\'s work is then kept in the site AI request log outside the author\'s data export and '
+                    . 'deletion requests. Default false.'),
                 'ai_grade_weight' => [
                     'type' => 'number', 'minimum' => 0, 'maximum' => 100,
                     'description' => 'With ai_second_review: weight in percent of the AI grade in the submission grade. '
@@ -452,6 +458,11 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
             $lines[] = 'AI grades submissions that get no peer review: ' . ($settings['ai_fallback_review'] ? 'yes' : 'no')
                 . '.';
         }
+        if (isset($settings['ai_show_reviewed_work'])) {
+            $lines[] = $settings['ai_show_reviewed_work']
+                ? 'The AI sees the reviewed work when it assesses a review (a copy is logged under the reviewer).'
+                : 'The AI assesses each review without seeing the reviewed work.';
+        }
         if (isset($settings['ai_grade_weight'])) {
             $lines[] = 'Weight of the AI grade: ' . format_float((float)$settings['ai_grade_weight'], 2, false, true) . '%.';
         }
@@ -514,6 +525,7 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
             'grade_to_pass' => self::stored_pass_grade($record),
             'ai_second_review' => !empty($record->aireviewenabled),
             'ai_fallback_review' => !empty($record->aifallbackenabled),
+            'ai_show_reviewed_work' => !empty($record->aishowreviewedwork),
             'ai_grade_weight' => (float)$record->aigradeweight,
             // Empty means the plugin default.
             'ai_review_instructions' => (string)($record->aipromptsubmission ?? ''),
@@ -601,6 +613,8 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
             'grademaxreview' => 0.0,
             'aireviewenabled' => 0,
             'aifallbackenabled' => 0,
+            // Off for new activities: see the help of the activity form.
+            'aishowreviewedwork' => 0,
             'aigradeweight' => 30.0,
             // Empty: the activity follows the plugin's default AI instructions.
             'aipromptsubmission' => '',

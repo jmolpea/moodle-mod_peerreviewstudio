@@ -210,6 +210,13 @@ class mod_peerreviewstudio_mod_form extends moodleform_mod {
         $mform->addHelpButton('aifallbackenabled', 'aifallbackenabled', 'mod_peerreviewstudio');
         $mform->hideIf('aifallbackenabled', 'aireviewenabled', 'notchecked');
 
+        // Off for new activities: with it on, a copy of the author's work is
+        // recorded in the AI subsystem under the reviewer's name.
+        $mform->addElement('advcheckbox', 'aishowreviewedwork', get_string('aishowreviewedwork', 'mod_peerreviewstudio'));
+        $mform->setDefault('aishowreviewedwork', 0);
+        $mform->addHelpButton('aishowreviewedwork', 'aishowreviewedwork', 'mod_peerreviewstudio');
+        $mform->hideIf('aishowreviewedwork', 'aireviewenabled', 'notchecked');
+
         $mform->addElement('float', 'aigradeweight', get_string('aigradeweight', 'mod_peerreviewstudio'));
         $mform->setDefault('aigradeweight', 30);
         $mform->addHelpButton('aigradeweight', 'aigradeweight', 'mod_peerreviewstudio');

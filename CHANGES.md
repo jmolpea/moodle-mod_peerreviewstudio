@@ -18,13 +18,22 @@
 ### Changed
 - The checks of the activity form now live in a class shared with Pluginia
   Connect. The form, its fields and its messages are the same.
-- **The AI assessment of a peer review no longer receives the reviewed
-  submission.** That request is recorded by the Moodle AI subsystem for the
-  reviewer, so it used to keep a copy of the author's work that the author's
-  data export and deletion requests could not reach. The AI now judges the
-  review on its own (how specific, respectful and actionable it is, and
-  whether the rubric levels match the comments); the default reviewer prompt
-  and its help say so. The AI grading of the submission itself is unchanged.
+- **New activity option "Show the reviewed work to the AI when assessing
+  reviews".** The AI assessment of a peer review is recorded by the Moodle AI
+  subsystem for the reviewer. With the option on, it also receives the
+  reviewed submission (only when the AI can read it in full and its author
+  accepted the AI policy), as in earlier versions, so the AI can judge whether
+  the review matches the work; a copy of the author's work then stays in the
+  reviewer's AI records, out of reach of the author's data export and deletion
+  requests. With the option off, the AI judges the review on its own (how
+  specific, respectful and actionable it is, and whether the rubric levels
+  match the comments) and each request carries only what the reviewer wrote.
+  The option is off for new activities and on for every activity that exists
+  when the plugin is upgraded (and for activities restored from backups made
+  before it existed), so they keep working as before. Teachers change it in
+  the activity settings, and the AI notice for learners says which mode the
+  activity uses. The default reviewer prompt covers both modes. The AI grading
+  of the submission itself is unchanged.
 - **Separate groups.** When the activity uses separate groups and the reviewer
   pool is "Any eligible learner", reviewers now come only from the author's
   groups (learners in no group review each other). An explicitly chosen pool
@@ -47,20 +56,22 @@
 - The privacy metadata and the data export now include every stored date
   (created, modified, notified, escalated, AI graded). The privacy metadata
   and the AI notice for learners say that the names of readable attached files
-  are sent to the AI, and that each AI request carries only the content of the
-  user it is recorded for.
+  are sent to the AI, and whether the assessment of a review, recorded for the
+  reviewer, also carries the reviewed work (see the new activity option).
 - The help of "Use AI review as fallback" states that the fallback grade is
   released without a tutor checking it first, and that the option is off by
   default.
 
 ### Upgrade notes for administrators
-- **AI requests recorded by earlier versions are not changed.** Before 1.1.0
-  the AI assessment of a peer review also carried the reviewed submission.
-  On a site that used the AI second review before upgrading, those requests
-  stay in the Moodle AI subsystem, recorded in the activity context under the
-  reviewer's name: they may hold another learner's work, and that learner's
-  data export or deletion request does not reach them. The plugin does not
-  delete data of the AI subsystem. To find them, look for "Generate text"
+- **AI requests that hold another learner's work.** Before 1.1.0 the AI
+  assessment of a peer review always carried the reviewed submission, and it
+  still does in activities with "Show the reviewed work to the AI when
+  assessing reviews" on. The upgrade turns that option on in every existing
+  activity, so nothing changes for them until a teacher turns it off. Those
+  requests stay in the Moodle AI subsystem, recorded in the activity context
+  under the reviewer's name: they hold another learner's work, and that
+  learner's data export or deletion request does not reach them. The plugin
+  does not delete data of the AI subsystem. To find them, look for "Generate text"
   requests in the activity context in the site AI usage report, where the
   Moodle version has one (Moodle 4.5 has none). If a data request needs them
   removed, do it before deleting the activity or the course: once they are
@@ -69,9 +80,9 @@
   reviewer's AI requests (and the rest of the reviewer's data), except in
   contexts whose data registry purpose is protected and has not expired yet;
   and deleting the activity context once it expires in the data registry
-  clears every AI request recorded in that activity. Requests
-  recorded from 1.1.0 on carry only the content of the user they are recorded
-  for. The plugin settings page shows the same note.
+  clears every AI request recorded in that activity. With the option off,
+  each request carries only the content of the user it is recorded for. The
+  plugin settings page shows the same note.
 - With separate groups, "Any eligible learner" now matches only within the
   author's groups. A learner alone in their group gets no reviewer, so the
   submission goes to the tutors, or to the AI fallback when it is enabled.

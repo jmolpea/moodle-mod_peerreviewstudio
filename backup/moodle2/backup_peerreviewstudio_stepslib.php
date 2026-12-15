@@ -43,7 +43,7 @@ class backup_peerreviewstudio_activity_structure_step extends backup_activity_st
             'autoassignenabled', 'reviewpoolmode', 'avoidreciprocalreviews', 'reviewreminderdays', 'reviewreassigndays',
             'grademaxsubmission', 'grademaxreview',
             'timeopen', 'timeclose', 'timereviewdue', 'workflowmode', 'manualphase',
-            'aireviewenabled', 'aifallbackenabled', 'aigradeweight', 'aipromptsubmission', 'aipromptreviewer',
+            'aireviewenabled', 'aifallbackenabled', 'aishowreviewedwork', 'aigradeweight', 'aipromptsubmission', 'aipromptreviewer',
             'completionsubmit', 'completionreviews', 'timecreated', 'timemodified',
         ]);
         $rubrics = new backup_nested_element('rubrics');

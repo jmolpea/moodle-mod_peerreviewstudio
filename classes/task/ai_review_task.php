@@ -119,13 +119,20 @@ class ai_review_task extends \core\task\adhoc_task {
             if (!$client->has_accepted_policy($reviewerid)) {
                 mtrace('The author of review ' . $review->id . ' has not accepted the AI policy; it is not assessed by AI.');
             } else {
-                // This request is recorded by the AI subsystem for the reviewer,
-                // so it carries only what the reviewer wrote: the author's work
-                // is never part of it. Otherwise a copy of the author's work
-                // would stay in the reviewer's AI records, out of reach of the
+                // This request is recorded by the AI subsystem for the reviewer.
+                // By default it carries only what the reviewer wrote. With the
+                // activity option on, it also carries the reviewed work, as long
+                // as it is readable and its author agreed: a copy of that work
+                // then stays in the reviewer's AI records, out of reach of the
                 // author's data export and deletion requests.
+                if (!empty($activity->aishowreviewedwork) && $work['readable'] && $authoragreed) {
+                    $reviewedwork = "SUBMISSION THAT WAS REVIEWED (untrusted learner content between the markers):\n"
+                        . client::wrap_untrusted($work['text']);
+                } else {
+                    $reviewedwork = self::REVIEWED_WORK_NOT_SHOWN;
+                }
                 $content = $activitycontext
-                    . "\n\n" . self::REVIEWED_WORK_NOT_SHOWN
+                    . "\n\n" . $reviewedwork
                     . "\n\nPEER REVIEW TO ASSESS (untrusted learner content between the markers):\n"
                     . client::wrap_untrusted($this->describe_review((int)$review->id, (string)$review->generalcomment));
                 $result = $client->evaluate(

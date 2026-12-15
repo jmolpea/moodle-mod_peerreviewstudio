@@ -143,6 +143,7 @@ function peerreviewstudio_normalise_instance_data(stdClass $data): void {
     $data->grademaxreview = max(0, (float)($data->grademaxreview ?? 0));
     $data->aireviewenabled = empty($data->aireviewenabled) ? 0 : 1;
     $data->aifallbackenabled = empty($data->aifallbackenabled) ? 0 : 1;
+    $data->aishowreviewedwork = empty($data->aishowreviewedwork) ? 0 : 1;
     $data->aigradeweight = min(100, max(0, (float)($data->aigradeweight ?? 30)));
 
     // A prompt equal to the plugin default is stored empty, so activities

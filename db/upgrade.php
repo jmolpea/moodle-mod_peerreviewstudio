@@ -559,5 +559,29 @@ function xmldb_peerreviewstudio_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026111500, 'peerreviewstudio');
     }
 
+    if ($oldversion < 2026121403) {
+        // New per-activity option: whether the AI assessment of a peer review
+        // also receives the reviewed submission. It is off for new activities;
+        // activities that already exist keep receiving it, as they did before.
+        require_once(__DIR__ . '/upgradelib.php');
+        $table = new xmldb_table('peerreviewstudio');
+        $field = new xmldb_field(
+            'aishowreviewedwork',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'aifallbackenabled'
+        );
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+            mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities();
+        }
+
+        upgrade_mod_savepoint(true, 2026121403, 'peerreviewstudio');
+    }
+
     return true;
 }
