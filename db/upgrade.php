@@ -561,8 +561,9 @@ function xmldb_peerreviewstudio_upgrade(int $oldversion): bool {
 
     if ($oldversion < 2026121403) {
         // New per-activity option: whether the AI assessment of a peer review
-        // also receives the reviewed submission. It is off for new activities;
-        // activities that already exist keep receiving it, as they did before.
+        // also receives the reviewed submission. It is off for new activities
+        // and on only in existing activities with AI review enabled; it has
+        // effect only while the new site setting allows it (off by default).
         require_once(__DIR__ . '/upgradelib.php');
         $table = new xmldb_table('peerreviewstudio');
         $field = new xmldb_field(

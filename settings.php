@@ -17,9 +17,10 @@
 /**
  * Admin settings for mod_peerreviewstudio.
  *
- * AI review uses the site's AI providers, so there is nothing to configure
- * here: the page says whether AI review is available and links to the
- * places where it is set up and tested.
+ * AI review uses the site's AI providers: the page says whether AI review is
+ * available and links to the places where it is set up and tested. The only
+ * setting decides whether teachers may let the AI see the reviewed work when
+ * it assesses a peer review.
  *
  * @package     mod_peerreviewstudio
  * @copyright   2026 Julio Molpeceres
@@ -49,11 +50,58 @@ if ($ADMIN->fulltree) {
             . get_string($available ? 'setting_aistatus_available' : 'setting_aistatus_unavailable', 'mod_peerreviewstudio', $links)
     ));
 
-    // AI requests recorded by versions before 1.1.0 may hold the reviewed
-    // submission under the reviewer's name; they belong to the AI subsystem.
+    // AI requests that carry the reviewed submission are recorded under the
+    // reviewer's name; they belong to the AI subsystem.
     $settings->add(new admin_setting_heading(
         'mod_peerreviewstudio/ailegacyheading',
         get_string('setting_ailegacy', 'mod_peerreviewstudio'),
         get_string('setting_ailegacy_desc', 'mod_peerreviewstudio')
+    ));
+
+    // Which activities have the per-activity option on, so the administrator
+    // knows what this setting would allow. Only names and courses are shown.
+    $optionlist = '';
+    try {
+        $shown = 20;
+        $total = $DB->count_records('peerreviewstudio', ['aishowreviewedwork' => 1]);
+        if ($total === 0) {
+            $optionlist = get_string('setting_allowshowreviewedwork_none', 'mod_peerreviewstudio');
+        } else {
+            $rows = $DB->get_records_sql(
+                "SELECT p.id, p.name, c.id AS courseid, c.fullname
+                   FROM {peerreviewstudio} p
+                   JOIN {course} c ON c.id = p.course
+                  WHERE p.aishowreviewedwork = 1
+               ORDER BY c.fullname, p.name, p.id",
+                [],
+                0,
+                $shown
+            );
+            $items = [];
+            foreach ($rows as $row) {
+                $coursecontext = context_course::instance((int)$row->courseid);
+                $items[] = html_writer::tag('li', format_string($row->name, true, ['context' => $coursecontext]) . ' · '
+                    . html_writer::link(
+                        new moodle_url('/course/view.php', ['id' => $row->courseid]),
+                        format_string($row->fullname, true, ['context' => $coursecontext])
+                    ));
+            }
+            if ($total > $shown) {
+                $more = get_string('setting_allowshowreviewedwork_more', 'mod_peerreviewstudio', $total - $shown);
+                $items[] = html_writer::tag('li', $more);
+            }
+            $optionlist = get_string('setting_allowshowreviewedwork_list', 'mod_peerreviewstudio', $total)
+                . html_writer::tag('ul', implode('', $items));
+        }
+    } catch (dml_exception $e) {
+        // The column does not exist until the plugin upgrade has run.
+        $optionlist = '';
+    }
+
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_peerreviewstudio/allowshowreviewedwork',
+        get_string('setting_allowshowreviewedwork', 'mod_peerreviewstudio'),
+        get_string('setting_allowshowreviewedwork_desc', 'mod_peerreviewstudio') . $optionlist,
+        0
     ));
 }

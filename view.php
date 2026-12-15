@@ -198,7 +198,7 @@ if ($aiactive) {
     // Transparency notice for the optional AI second review: participants
     // must know an AI service evaluates their work before they submit
     // anything, and decide whether they accept the site AI policy.
-    echo $renderer->ai_notice($aipolicyaccepted, $pageurl, !empty($activity->aishowreviewedwork));
+    echo $renderer->ai_notice($aipolicyaccepted, $pageurl, peerreviewstudio_ai_sees_reviewed_work($activity));
 }
 
 $nextstep = '';

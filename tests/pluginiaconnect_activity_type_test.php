@@ -244,6 +244,20 @@ final class pluginiaconnect_activity_type_test extends \advanced_testcase {
         }
 
         $this->assertNotEmpty($this->type()->describe($settings));
+
+        // The summary says when the AI will see the reviewed work: the option and the site setting must both allow it.
+        $this->assertContains(
+            'The AI assesses each review without seeing the reviewed work.',
+            $this->type()->describe(['ai_show_reviewed_work' => false])
+        );
+        $blocked = implode(' ', $this->type()->describe(['ai_second_review' => true, 'ai_show_reviewed_work' => true]));
+        $this->assertStringContainsString('the site does not allow it', $blocked);
+        $this->assertStringNotContainsString('WILL SEE THE REVIEWED WORK', $blocked);
+        set_config('allowshowreviewedwork', 1, 'mod_peerreviewstudio');
+        $allowed = implode(' ', $this->type()->describe(['ai_show_reviewed_work' => true]));
+        $this->assertStringContainsString('WILL SEE THE REVIEWED WORK', $allowed);
+        $kept = implode(' ', $this->type()->describe(['ai_second_review' => true]));
+        $this->assertStringContainsString('If this activity already has ai_show_reviewed_work on', $kept);
         $this->assertFalse($this->type()->has_user_data($cm));
     }
 

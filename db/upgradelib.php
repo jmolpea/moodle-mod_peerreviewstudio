@@ -23,17 +23,19 @@
  */
 
 /**
- * Keep showing the reviewed work to the AI in every activity that already exists.
+ * Keep the activity option on where the AI already assessed reviews with the reviewed work.
  *
  * Before the option "Show the reviewed work to the AI when assessing reviews"
  * existed, the AI assessment of a peer review always received the reviewed
- * submission. Existing activities keep that behaviour; new ones start with
- * the option off.
+ * submission, but only in activities with AI review enabled. Those keep the
+ * option on; every other activity, and every new one, has it off. The option
+ * only has effect while the site setting "Allow the AI to see the reviewed
+ * work when assessing reviews" is on, which is off by default.
  *
  * @return void
  */
 function mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities(): void {
     global $DB;
 
-    $DB->set_field('peerreviewstudio', 'aishowreviewedwork', 1);
+    $DB->set_field('peerreviewstudio', 'aishowreviewedwork', 1, ['aireviewenabled' => 1]);
 }

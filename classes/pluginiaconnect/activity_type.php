@@ -237,7 +237,8 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
                     . 'submission when it assesses the quality of a peer review, so it can judge whether the review '
                     . 'matches the work. The request is recorded under the reviewer\'s name, so a copy of the '
                     . 'author\'s work is then kept in the site AI request log outside the author\'s data export and '
-                    . 'deletion requests. Default false.'),
+                    . 'deletion requests. It only has effect while the site administrator allows it in the plugin '
+                    . 'settings. Default false.'),
                 'ai_grade_weight' => [
                     'type' => 'number', 'minimum' => 0, 'maximum' => 100,
                     'description' => 'With ai_second_review: weight in percent of the AI grade in the submission grade. '
@@ -458,10 +459,24 @@ class activity_type extends \local_pluginiaconnect\extension\activity_type {
             $lines[] = 'AI grades submissions that get no peer review: ' . ($settings['ai_fallback_review'] ? 'yes' : 'no')
                 . '.';
         }
+        // Whether the AI will see the reviewed work: the activity option and the site setting must both allow it.
+        $siteallows = !empty(get_config('mod_peerreviewstudio', 'allowshowreviewedwork'));
         if (isset($settings['ai_show_reviewed_work'])) {
-            $lines[] = $settings['ai_show_reviewed_work']
-                ? 'The AI sees the reviewed work when it assesses a review (a copy is logged under the reviewer).'
-                : 'The AI assesses each review without seeing the reviewed work.';
+            if (!$settings['ai_show_reviewed_work']) {
+                $lines[] = 'The AI assesses each review without seeing the reviewed work.';
+            } else if ($siteallows) {
+                $lines[] = 'The AI WILL SEE THE REVIEWED WORK when it assesses a review: a copy of the author\'s work '
+                    . 'is logged under the reviewer\'s name, outside the author\'s data requests.';
+            } else {
+                $lines[] = 'Show the reviewed work to the AI: on, but the site does not allow it, so the AI assesses '
+                    . 'each review without seeing the reviewed work.';
+            }
+        } else if (!empty($settings['ai_second_review'])) {
+            $lines[] = $siteallows
+                ? 'If this activity already has ai_show_reviewed_work on, the AI WILL SEE THE REVIEWED WORK when it '
+                    . 'assesses a review (a copy is logged under the reviewer\'s name); send ai_show_reviewed_work '
+                    . 'false to prevent it. New activities have it off.'
+                : 'The AI assesses each review without seeing the reviewed work (the site does not allow it).';
         }
         if (isset($settings['ai_grade_weight'])) {
             $lines[] = 'Weight of the AI grade: ' . format_float((float)$settings['ai_grade_weight'], 2, false, true) . '%.';

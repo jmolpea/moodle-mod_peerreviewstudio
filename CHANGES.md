@@ -28,11 +28,15 @@
   requests. With the option off, the AI judges the review on its own (how
   specific, respectful and actionable it is, and whether the rubric levels
   match the comments) and each request carries only what the reviewer wrote.
-  The option is off for new activities and on for every activity that exists
-  when the plugin is upgraded (and for activities restored from backups made
-  before it existed), so they keep working as before. Teachers change it in
-  the activity settings, and the AI notice for learners says which mode the
-  activity uses. The default reviewer prompt covers both modes. The AI grading
+  The option only has effect while the new site setting "Allow the AI to see
+  the reviewed work when assessing reviews" is on; that setting is off by
+  default, and while it is off the form shows why the option cannot be
+  changed and the AI never receives the reviewed work. The option is off for
+  new activities; the upgrade (and the restore of backups made before it
+  existed) turns it on only in activities with AI review enabled, the ones
+  that already sent the reviewed work. Teachers change it in the activity
+  settings, the AI notice for learners says which mode the activity uses, and
+  the Pluginia Connect summary says when the AI will see the reviewed work. The default reviewer prompt covers both modes. The AI grading
   of the submission itself is unchanged.
 - **Separate groups.** When the activity uses separate groups and the reviewer
   pool is "Any eligible learner", reviewers now come only from the author's
@@ -63,11 +67,16 @@
   default.
 
 ### Upgrade notes for administrators
+- **New setting: "Allow the AI to see the reviewed work when assessing
+  reviews" (off by default).** Moodle shows it on the new settings page of
+  the upgrade, with the list of activities whose option is on. While it is
+  off, the AI assesses every review without the reviewed work. Turn it on
+  only if you accept the trade-off below.
 - **AI requests that hold another learner's work.** Before 1.1.0 the AI
-  assessment of a peer review always carried the reviewed submission, and it
-  still does in activities with "Show the reviewed work to the AI when
-  assessing reviews" on. The upgrade turns that option on in every existing
-  activity, so nothing changes for them until a teacher turns it off. Those
+  assessment of a peer review always carried the reviewed submission. From
+  1.1.0 it only does when the site setting above is on and the activity has
+  "Show the reviewed work to the AI when assessing reviews" on; the upgrade
+  turns that option on only in activities with AI review enabled. Those
   requests stay in the Moodle AI subsystem, recorded in the activity context
   under the reviewer's name: they hold another learner's work, and that
   learner's data export or deletion request does not reach them. The plugin

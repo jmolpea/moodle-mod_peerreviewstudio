@@ -211,11 +211,26 @@ class mod_peerreviewstudio_mod_form extends moodleform_mod {
         $mform->hideIf('aifallbackenabled', 'aireviewenabled', 'notchecked');
 
         // Off for new activities: with it on, a copy of the author's work is
-        // recorded in the AI subsystem under the reviewer's name.
-        $mform->addElement('advcheckbox', 'aishowreviewedwork', get_string('aishowreviewedwork', 'mod_peerreviewstudio'));
-        $mform->setDefault('aishowreviewedwork', 0);
-        $mform->addHelpButton('aishowreviewedwork', 'aishowreviewedwork', 'mod_peerreviewstudio');
-        $mform->hideIf('aishowreviewedwork', 'aireviewenabled', 'notchecked');
+        // recorded in the AI subsystem under the reviewer's name. It only has
+        // effect while the site administrator allows it; otherwise the stored
+        // value is kept as it is and the form says why it cannot be changed.
+        if (!empty(get_config('mod_peerreviewstudio', 'allowshowreviewedwork'))) {
+            $mform->addElement('advcheckbox', 'aishowreviewedwork', get_string('aishowreviewedwork', 'mod_peerreviewstudio'));
+            $mform->setDefault('aishowreviewedwork', 0);
+            $mform->addHelpButton('aishowreviewedwork', 'aishowreviewedwork', 'mod_peerreviewstudio');
+            $mform->hideIf('aishowreviewedwork', 'aireviewenabled', 'notchecked');
+        } else {
+            $mform->addElement('hidden', 'aishowreviewedwork');
+            $mform->setType('aishowreviewedwork', PARAM_BOOL);
+            $mform->setDefault('aishowreviewedwork', 0);
+            $mform->addElement(
+                'static',
+                'aishowreviewedworknote',
+                get_string('aishowreviewedwork', 'mod_peerreviewstudio'),
+                get_string('aishowreviewedwork_notallowed', 'mod_peerreviewstudio')
+            );
+            $mform->hideIf('aishowreviewedworknote', 'aireviewenabled', 'notchecked');
+        }
 
         $mform->addElement('float', 'aigradeweight', get_string('aigradeweight', 'mod_peerreviewstudio'));
         $mform->setDefault('aigradeweight', 30);

@@ -227,4 +227,56 @@ final class restore_test extends \advanced_testcase {
         // The copy gets its own deadlines in the calendar.
         $this->assertSame(2, $DB->count_records('event', ['modulename' => 'peerreviewstudio', 'instance' => $copy->id]));
     }
+
+    public function test_backups_from_before_the_option_keep_it_only_where_ai_review_was_on(): void {
+        global $CFG, $DB, $USER;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $generator = $this->getDataGenerator();
+        $plugingenerator = $generator->get_plugin_generator('mod_peerreviewstudio');
+        $course = $generator->create_course();
+        $plugingenerator->create_instance(['course' => $course->id, 'name' => 'With AI', 'aireviewenabled' => 1]);
+        $plugingenerator->create_instance(['course' => $course->id, 'name' => 'Without AI', 'aishowreviewedwork' => 1]);
+
+        $CFG->keeptempdirectoriesonbackup = 1;
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id
+        );
+        $backupid = $bc->get_backupid();
+        $bc->execute_plan();
+        $bc->destroy();
+
+        // Take the field out of the backup, as in backups made before it existed.
+        $files = glob($CFG->backuptempdir . '/' . $backupid . '/activities/peerreviewstudio_*/peerreviewstudio.xml');
+        $this->assertCount(2, $files);
+        foreach ($files as $file) {
+            $xml = preg_replace('~\s*<aishowreviewedwork>\d</aishowreviewedwork>~', '', file_get_contents($file), -1, $count);
+            $this->assertSame(1, $count);
+            file_put_contents($file, $xml);
+        }
+
+        $newcourseid = \restore_dbops::create_new_course($course->fullname . ' old', $course->shortname . 'old', $course->category);
+        $rc = new \restore_controller(
+            $backupid,
+            $newcourseid,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_NEW_COURSE
+        );
+        $this->assertTrue($rc->execute_precheck());
+        $rc->execute_plan();
+        $rc->destroy();
+
+        $restored = $DB->get_records_menu('peerreviewstudio', ['course' => $newcourseid], '', 'name, aishowreviewedwork');
+        $this->assertSame(1, (int)$restored['With AI']);
+        $this->assertSame(0, (int)$restored['Without AI']);
+    }
 }

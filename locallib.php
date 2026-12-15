@@ -2707,6 +2707,22 @@ function peerreviewstudio_queue_ai_review(int $reviewid): void {
 }
 
 /**
+ * Whether the AI assessment of a review in this activity may receive the reviewed work.
+ *
+ * Both the site administrator (the plugin setting "Allow the AI to see the
+ * reviewed work when assessing reviews") and the activity option must allow
+ * it: that request is recorded under the reviewer's name, so it keeps a copy
+ * of the author's work out of reach of the author's data requests.
+ *
+ * @param stdClass $activity Activity record.
+ * @return bool
+ */
+function peerreviewstudio_ai_sees_reviewed_work(stdClass $activity): bool {
+    return !empty($activity->aishowreviewedwork)
+        && !empty(get_config('mod_peerreviewstudio', 'allowshowreviewedwork'));
+}
+
+/**
  * Queue the AI evaluations of a learner's work that have not been attempted.
  *
  * Content is only sent to the AI once the person who wrote it has accepted

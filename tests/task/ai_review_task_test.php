@@ -154,10 +154,13 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertCount(2, $this->ai->requests);
     }
 
-    public function test_the_reviewed_work_reaches_the_ai_only_with_the_option_on_and_the_author_agreeing(): void {
+    public function test_the_reviewed_work_reaches_the_ai_only_with_the_site_setting_the_option_and_the_author(): void {
+        global $DB;
+
         $this->ai->answer_with(70.0);
 
-        // Option on and the author agreed: the assessment of the review carries the work, as untrusted content.
+        // Option on and the author agreed, but the site setting is off (its default): the work stays out.
+        $this->assertEmpty(get_config('mod_peerreviewstudio', 'allowshowreviewedwork'));
         $instance = $this->plugingenerator->create_instance([
             'course' => $this->course->id,
             'aireviewenabled' => 1,
@@ -177,7 +180,21 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
 
         $this->assertCount(2, $this->ai->requests);
-        $reviewerrequest = $this->ai->requests[1];
+        $this->assertEquals($b->id, $this->ai->requests[1]->userid);
+        $this->assertStringContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $this->ai->requests[1]->prompt);
+        $this->assertStringNotContainsString('coral reefs', $this->ai->requests[1]->prompt);
+        $this->assertFalse(peerreviewstudio_ai_sees_reviewed_work($this->plugingenerator->get_activity($instance)));
+
+        // Once the administrator allows it, the assessment of the review carries the work, as untrusted content.
+        set_config('allowshowreviewedwork', 1, 'mod_peerreviewstudio');
+        $this->assertTrue(peerreviewstudio_ai_sees_reviewed_work($this->plugingenerator->get_activity($instance)));
+        $DB->set_field('peerreviewstudio_reviews', 'aireviewergrade', null, ['id' => $review->id]);
+        $DB->set_field('peerreviewstudio_reviews', 'aitimegraded', 0, ['id' => $review->id]);
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        // Only the review is assessed again: the submission already has its AI grade.
+        $this->assertCount(3, $this->ai->requests);
+        $reviewerrequest = $this->ai->requests[2];
         $this->assertEquals($b->id, $reviewerrequest->userid);
         $this->assertStringContainsString('Good sources', $reviewerrequest->prompt);
         $this->assertStringContainsString('SUBMISSION THAT WAS REVIEWED', $reviewerrequest->prompt);
@@ -185,7 +202,7 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertStringNotContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $reviewerrequest->prompt);
         $this->assertStringNotContainsString(fullname($a), $reviewerrequest->prompt);
 
-        // Option on, but the author has not accepted the AI policy: the work stays out.
+        // Site setting and option on, but the author has not accepted the AI policy: the work stays out.
         $instance2 = $this->plugingenerator->create_instance([
             'course' => $this->course->id,
             'aireviewenabled' => 1,
@@ -204,8 +221,8 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->run_task(new ai_review_task(), ['reviewid' => $review2->id]);
 
         // Only the review was sent: nothing for the author, and the placeholder instead of the work.
-        $this->assertCount(3, $this->ai->requests);
-        $request = $this->ai->requests[2];
+        $this->assertCount(4, $this->ai->requests);
+        $request = $this->ai->requests[3];
         $this->assertEquals($d->id, $request->userid);
         $this->assertStringContainsString('Needs examples', $request->prompt);
         $this->assertStringNotContainsString('deserts', $request->prompt);
