@@ -63,10 +63,13 @@
   delete data of the AI subsystem. To find them, look for "Generate text"
   requests in the activity context in the site AI usage report, where the
   Moodle version has one (Moodle 4.5 has none). If a data request needs them
-  removed, use the Moodle privacy tools: a data deletion request for the
-  reviewer removes all of that reviewer's AI requests (and the rest of the
-  reviewer's data), and deleting the activity context once it expires in the
-  data registry clears every AI request recorded in that activity. Requests
+  removed, do it before deleting the activity or the course: once they are
+  deleted, the Moodle privacy tools no longer find those requests. Use the
+  Moodle privacy tools: a data deletion request for the reviewer clears that
+  reviewer's AI requests (and the rest of the reviewer's data), except in
+  contexts whose data registry purpose is protected and has not expired yet;
+  and deleting the activity context once it expires in the data registry
+  clears every AI request recorded in that activity. Requests
   recorded from 1.1.0 on carry only the content of the user they are recorded
   for. The plugin settings page shows the same note.
 - With separate groups, "Any eligible learner" now matches only within the
