@@ -392,6 +392,11 @@ final class client_test extends \advanced_testcase {
         $this->assertStringContainsString('Online text', $work['text']);
         $this->assertStringContainsString('Plain notes', $work['text']);
         $this->assertStringContainsString("First & foremost\nSecond paragraph", $work['text']);
+        // Learners often name their files after themselves: the AI gets the position and type, never the name.
+        $this->assertStringContainsString("ATTACHED FILE 1 (txt):\nPlain notes", $work['text']);
+        $this->assertStringContainsString('ATTACHED FILE 2 (docx):', $work['text']);
+        $this->assertStringNotContainsString('notes', strtolower(str_replace('Plain notes', '', $work['text'])));
+        $this->assertStringNotContainsString('report', strtolower($work['text']));
 
         // One file the plugin cannot read makes the whole submission unreadable.
         $fs->create_file_from_string($filerecord + ['filename' => 'scan.pdf'], '%PDF-1.7 binary');

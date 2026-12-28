@@ -257,11 +257,11 @@ final class ai_review_task_test extends \advanced_testcase {
         $sink->close();
 
         [$authorrequest, $reviewerrequest] = $this->ai->requests;
-        // The author's request: their text, their file name and its text.
+        // The author's request: their text and the text of their file, but not its name.
         $this->assertEquals($a->id, $authorrequest->userid);
         $this->assertStringContainsString('volcanoes', $authorrequest->prompt);
-        $this->assertStringContainsString('author-notes.txt', $authorrequest->prompt);
-        $this->assertStringContainsString('Magma chamber notes', $authorrequest->prompt);
+        $this->assertStringNotContainsString('author-notes.txt', $authorrequest->prompt);
+        $this->assertStringContainsString("ATTACHED FILE 1 (txt):\nMagma chamber notes", $authorrequest->prompt);
         // The reviewer's request: the review, and nothing of the author's work.
         $this->assertEquals($b->id, $reviewerrequest->userid);
         $this->assertStringContainsString('Clear structure', $reviewerrequest->prompt);

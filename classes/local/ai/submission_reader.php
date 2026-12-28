@@ -57,8 +57,9 @@ class submission_reader {
      *
      * @param \context_module $context Module context.
      * @param \stdClass $submission Submission record.
-     * @return array{text: string, readable: bool, unreadable: string[]} The text that could be read,
-     *         whether that is the whole submission, and the names of the files that could not be read.
+     * @return array{text: string, readable: bool, unreadable: string[]} The text that could be read
+     *         (file names are left out of it), whether that is the whole submission, and the names of
+     *         the files that could not be read.
      */
     public static function read(\context_module $context, \stdClass $submission): array {
         $parts = [];
@@ -77,14 +78,20 @@ class submission_reader {
             'filename',
             false
         );
+        $number = 0;
         foreach ($files as $file) {
+            $number++;
             $text = self::read_file($file);
             if ($text === null) {
                 $unreadable[] = $file->get_filename();
                 continue;
             }
             if (trim($text) !== '') {
-                $parts[] = 'FILE "' . $file->get_filename() . "\":\n" . trim($text);
+                // Learners often put their own name in the name of the file,
+                // so the AI is told the position and type of the file only.
+                $extension = strtolower(pathinfo($file->get_filename(), PATHINFO_EXTENSION));
+                $type = preg_match('/^[a-z0-9]{1,10}$/', $extension) ? ' (' . $extension . ')' : '';
+                $parts[] = 'ATTACHED FILE ' . $number . $type . ":\n" . trim($text);
             }
         }
 
