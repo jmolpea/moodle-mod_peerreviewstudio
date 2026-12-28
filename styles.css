@@ -19,7 +19,7 @@
 /* Workflow summary. */
 
 .path-mod-peerreviewstudio .peerreviewstudio-hero {
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.5rem;
     padding: 1rem 1.25rem;
 }
@@ -30,17 +30,21 @@
     gap: 0.5rem;
 }
 
+/* The phase bar takes its colours from the theme, so the active phase
+   stands out in light and in dark mode alike. */
 .path-mod-peerreviewstudio .peerreviewstudio-phasebar-item {
+    border: 1px solid var(--bs-border-color, #d5dbe1);
     border-radius: 999px;
     padding: 0.25rem 0.9rem;
-    background: #eef1f4;
-    color: #33404d;
+    background: var(--bs-secondary-bg, #eef1f4);
+    color: var(--bs-body-color, #33404d);
     font-size: 0.9em;
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-phasebar-item.is-active {
-    background: #1f2937;
-    color: #fff;
+    border-color: var(--bs-emphasis-color, #1f2937);
+    background: var(--bs-emphasis-color, #1f2937);
+    color: var(--bs-body-bg, #fff);
     font-weight: 600;
 }
 
@@ -62,7 +66,7 @@
 /* Cards. */
 
 .path-mod-peerreviewstudio .peerreviewstudio-card {
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.5rem;
     padding: 1.25rem;
 }
@@ -88,7 +92,8 @@
     color: #0b4a7a;
     font-size: 0.85em;
     font-weight: 600;
-    white-space: nowrap;
+    /* A long status wraps between words instead of widening the page. */
+    overflow-wrap: break-word;
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-chip-phase {
@@ -128,6 +133,15 @@
     padding: 0.75rem 1rem;
     background: #f0f9ff;
     color: #0c4a6e;
+}
+
+/* These boxes keep a light background in dark mode, so the links inside
+   them cannot take the light link colour of a dark theme. */
+.path-mod-peerreviewstudio .peerreviewstudio-notice a,
+.path-mod-peerreviewstudio .peerreviewstudio-aipolicy a,
+.path-mod-peerreviewstudio .peerreviewstudio-success-banner a {
+    color: inherit;
+    text-decoration: underline;
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-aipolicy details {
@@ -190,7 +204,7 @@
 
 .path-mod-peerreviewstudio .peerreviewstudio-submission-preview {
     margin-top: 0.75rem;
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.375rem;
     padding: 0.9rem 1rem;
     overflow-wrap: anywhere;
@@ -199,11 +213,13 @@
 .path-mod-peerreviewstudio .peerreviewstudio-file-list {
     margin: 0;
     padding-left: 1.25rem;
+    /* File names often have no spaces. */
+    overflow-wrap: anywhere;
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-editwrap {
     margin-top: 1rem;
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.375rem;
     padding: 0 1rem;
 }
@@ -233,7 +249,7 @@
     gap: 0.5rem;
     margin: 0;
     padding: 0.45rem 0;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    border-bottom: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.08));
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-review-target {
@@ -244,7 +260,7 @@
 
 .path-mod-peerreviewstudio .peerreviewstudio-feedback {
     margin-top: 1rem;
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.375rem;
     padding: 0.9rem 1rem;
 }
@@ -269,7 +285,7 @@
 
 .path-mod-peerreviewstudio .peerreviewstudio-rubric-item {
     padding: 0.4rem 0;
-    border-top: 1px solid rgba(0, 0, 0, 0.08);
+    border-top: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.08));
 }
 
 .path-mod-peerreviewstudio .peerreviewstudio-rubric-line {
@@ -311,7 +327,7 @@
 .path-mod-peerreviewstudio .peerreviewstudio-metric {
     display: flex;
     flex-direction: column-reverse;
-    border: 1px solid rgba(0, 0, 0, 0.125);
+    border: 1px solid var(--bs-border-color, rgba(0, 0, 0, 0.125));
     border-radius: 0.375rem;
     padding: 0.6rem 0.9rem;
 }
@@ -351,8 +367,41 @@
     overflow-x: auto;
 }
 
+/* The wrap is a named region that takes the keyboard focus, so a table
+   wider than the screen can be scrolled without a mouse. */
+.path-mod-peerreviewstudio .peerreviewstudio-table-wrap:focus-visible {
+    outline: 3px solid var(--bs-emphasis-color, #1f2937);
+    outline-offset: 2px;
+}
+
 .path-mod-peerreviewstudio .peerreviewstudio-table {
     margin-bottom: 0.5rem;
+}
+
+.path-mod-peerreviewstudio .peerreviewstudio-shell .mform textarea {
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Submission and review forms. The page is a narrow column, and beside a
+   course drawer or a block region it is narrower than the screen: on a
+   tablet or a small laptop Moodle's side-by-side label column then breaks
+   labels letter by letter. Below a wide desktop the label goes above its
+   field, as Moodle already does on a phone. */
+@media (max-width: 1199.98px) {
+    .path-mod-peerreviewstudio .peerreviewstudio-shell .mform .fitem.row > [class*="col-"] {
+        flex: 0 0 100%;
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .path-mod-peerreviewstudio .peerreviewstudio-shell .mform .fitem.row > .col-form-label {
+        padding: 0 calc(var(--bs-gutter-x, 1.5rem) * 0.5) 0.25rem;
+    }
+
+    .path-mod-peerreviewstudio .peerreviewstudio-shell .mform .fitem.row > .col-form-label .form-label-addon {
+        margin-left: 0.25rem;
+    }
 }
 
 @media (max-width: 576px) {
@@ -365,10 +414,3 @@
         grid-template-columns: 1fr;
     }
 }
-/* The wrap is a named region that takes the keyboard focus, so a table
-   wider than the screen can be scrolled without a mouse. */
-.path-mod-peerreviewstudio .peerreviewstudio-table-wrap:focus-visible {
-    outline: 3px solid var(--bs-emphasis-color, #1f2937);
-    outline-offset: 2px;
-}
-
