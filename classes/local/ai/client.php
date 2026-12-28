@@ -280,8 +280,16 @@ class client {
     /**
      * Parse the model's JSON reply into a normalised result.
      *
+     * The reply is read tolerantly (markdown fences, reasoning tags, prose
+     * around the JSON) but the grade is validated strictly: it must be a
+     * finite number, or a numeric string, from 0 to 100. A grade outside
+     * that scale is never moved to the nearest end of it, because 140 would
+     * become the highest grade and -5 a zero that nobody decided: the whole
+     * reply is rejected, and the caller treats it as a failed evaluation
+     * that is tried again later.
+     *
      * @param string $raw Raw model text.
-     * @return array|null
+     * @return array|null ['grade' => float 0-100, 'feedback' => string], or null when the reply is not valid.
      */
     public static function parse_result(string $raw): ?array {
         // Models sometimes wrap JSON in markdown fences; strip them.
@@ -295,7 +303,11 @@ class client {
         if (!is_array($decoded) && preg_match('/\{.*\}/s', $clean, $matches)) {
             $decoded = json_decode($matches[0], true);
         }
-        if (!is_array($decoded) || !isset($decoded['grade']) || !is_numeric($decoded['grade'])) {
+        if (!is_array($decoded)) {
+            return null;
+        }
+        $grade = self::parse_grade($decoded['grade'] ?? null);
+        if ($grade === null) {
             return null;
         }
 
@@ -305,8 +317,29 @@ class client {
         }
 
         return [
-            'grade' => max(0.0, min(100.0, (float)$decoded['grade'])),
-            'feedback' => trim((string)$feedback),
+            'grade' => $grade,
+            'feedback' => is_scalar($feedback) ? trim((string)$feedback) : '',
         ];
+    }
+
+    /**
+     * Validate the grade of a model reply.
+     *
+     * @param mixed $value The "grade" member of the decoded reply.
+     * @return float|null The grade, or null unless it is a finite number (or numeric string) from 0 to 100.
+     */
+    protected static function parse_grade($value): ?float {
+        if (is_string($value)) {
+            $value = trim($value);
+        }
+        if ((!is_int($value) && !is_float($value) && !is_string($value)) || !is_numeric($value)) {
+            return null;
+        }
+        $grade = (float)$value;
+        if (!is_finite($grade) || $grade < 0.0 || $grade > 100.0) {
+            return null;
+        }
+
+        return $grade;
     }
 }
