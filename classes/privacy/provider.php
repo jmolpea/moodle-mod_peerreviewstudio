@@ -87,6 +87,16 @@ class provider implements
             'commenttext' => 'privacy:metadata:peerreviewstudio_r_answers:commenttext',
             'score' => 'privacy:metadata:peerreviewstudio_r_answers:score',
         ], 'privacy:metadata:peerreviewstudio_r_answers');
+        // The waiting list has no user column of its own: each entry hangs
+        // from one submission, and is exported and unlinked with it.
+        $collection->add_database_table('peerreviewstudio_queue', [
+            'queuetype' => 'privacy:metadata:peerreviewstudio_queue:queuetype',
+            'status' => 'privacy:metadata:peerreviewstudio_queue:status',
+            'attempts' => 'privacy:metadata:peerreviewstudio_queue:attempts',
+            'lastattemptat' => 'privacy:metadata:peerreviewstudio_queue:lastattemptat',
+            'timecreated' => 'privacy:metadata:peerreviewstudio_queue:timecreated',
+            'timemodified' => 'privacy:metadata:peerreviewstudio_queue:timemodified',
+        ], 'privacy:metadata:peerreviewstudio_queue');
         $collection->add_subsystem_link('core_files', [], 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         // Optional AI second review: when a teacher enables it for an
@@ -222,6 +232,14 @@ class provider implements
                     'timeescalated' => self::optional_datetime($submission->timeescalated),
                     'timegradenotified' => self::optional_datetime($submission->timegradenotified),
                     'feedbackreceived' => array_values(array_map([self::class, 'export_review'], $received)),
+                    'reviewerqueue' => array_values(array_map(static fn($entry) => (object) [
+                        'queuetype' => $entry->queuetype,
+                        'status' => $entry->status,
+                        'attempts' => (int)$entry->attempts,
+                        'lastattemptat' => self::optional_datetime($entry->lastattemptat),
+                        'timecreated' => self::optional_datetime($entry->timecreated),
+                        'timemodified' => self::optional_datetime($entry->timemodified),
+                    ], $DB->get_records('peerreviewstudio_queue', ['submissionid' => $submission->id], 'timecreated ASC, id ASC'))),
                 ];
                 writer::with_context($context)->export_area_files(
                     [],

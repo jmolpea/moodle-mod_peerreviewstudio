@@ -90,7 +90,7 @@ final class provider_test extends provider_testcase {
         foreach (
             [
             'peerreviewstudio_submissions', 'peerreviewstudio_assignments', 'peerreviewstudio_reviews',
-            'peerreviewstudio_r_answers', 'core_files', 'core_message', 'core_ai',
+            'peerreviewstudio_r_answers', 'peerreviewstudio_queue', 'core_files', 'core_message', 'core_ai',
             ] as $expected
         ) {
             $this->assertContains($expected, $names);
@@ -119,6 +119,8 @@ final class provider_test extends provider_testcase {
                 'reviewerid', 'status', 'generalcomment', 'grade', 'timesubmitted', 'timecreated', 'timemodified',
                 'aireviewergrade', 'aireviewerfeedback', 'aitimegraded',
             ],
+            // The waiting list has no user column: it is personal through the submission it belongs to.
+            'peerreviewstudio_queue' => ['queuetype', 'status', 'attempts', 'lastattemptat', 'timecreated', 'timemodified'],
         ];
         foreach ($expected as $table => $columns) {
             $this->assertEqualsCanonicalizing($columns, $fields[$table], $table);
@@ -137,6 +139,13 @@ final class provider_test extends provider_testcase {
         }
         // Dates never set are exported empty, not as 1970.
         $this->assertNull($data->submissions[0]->timeescalated);
+
+        // The reviewer's work went through the waiting list and got its reviewer: that entry is exported with it.
+        $this->assertCount(1, $data->submissions[0]->reviewerqueue);
+        $this->assertSame('resolved', $data->submissions[0]->reviewerqueue[0]->status);
+        foreach (['queuetype', 'attempts', 'lastattemptat', 'timecreated', 'timemodified'] as $field) {
+            $this->assertTrue(property_exists($data->submissions[0]->reviewerqueue[0], $field), $field);
+        }
     }
 
     public function test_contexts_and_users_are_found_for_authors_and_reviewers(): void {
@@ -200,15 +209,6 @@ final class provider_test extends provider_testcase {
         );
         $this->assertSame([], provider::get_contexts_for_userid((int)$this->author->id)->get_contextids());
 
-        // The review the author owed is withdrawn and the reviewer's work waits for a new reviewer.
-        $this->assertSame(0, $DB->count_records('peerreviewstudio_assignments', ['status' => 'assigned']));
-        $this->assertSame(
-            'queued',
-            $DB->get_field('peerreviewstudio_submissions', 'status', ['userid' => $this->reviewer->id])
-        );
-
-        // The reviewer keeps their own data.
-        $this->assertSame(
         // The row belongs to nobody now: working the grades out again does not bring the erased grade back,
         // although the review it received is kept.
         require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
@@ -220,6 +220,15 @@ final class provider_test extends provider_testcase {
         $this->assertNull($submission->submissiongrade);
         $this->assertNull($submission->finalgrade);
 
+        // The review the author owed is withdrawn and the reviewer's work waits for a new reviewer.
+        $this->assertSame(0, $DB->count_records('peerreviewstudio_assignments', ['status' => 'assigned']));
+        $this->assertSame(
+            'queued',
+            $DB->get_field('peerreviewstudio_submissions', 'status', ['userid' => $this->reviewer->id])
+        );
+
+        // The reviewer keeps their own data.
+        $this->assertSame(
             'Reviewer general comment',
             $DB->get_field('peerreviewstudio_reviews', 'generalcomment', ['reviewerid' => $this->reviewer->id])
         );
