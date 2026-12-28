@@ -162,6 +162,9 @@ final class pluginiaconnect_activity_type_test extends \advanced_testcase {
         $type = $this->type();
         $type->validate($settings, $course);
         $moduleinfo = (object)[
+            'modulename' => 'peerreviewstudio',
+            'coursemodule' => (int)$cm->id,
+            'instance' => (int)$cm->instance,
             'name' => $cm->name,
             'introeditor' => ['text' => '<p>Updated.</p>', 'format' => FORMAT_HTML, 'itemid' => file_get_unused_draft_itemid()],
             'visible' => 1,
