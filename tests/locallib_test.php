@@ -27,6 +27,8 @@ use mod_peerreviewstudio\local\service\dashboard_service;
 #[\PHPUnit\Framework\Attributes\CoversFunction('peerreviewstudio_save_review')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('peerreviewstudio_refresh_submission_grade')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('peerreviewstudio_process_review_followups')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('peerreviewstudio_set_teacher_grade_override')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('peerreviewstudio_notify_grade_released')]
 #[\PHPUnit\Framework\Attributes\CoversClass(dashboard_service::class)]
 /**
  * Unit tests for the workflow, matching, grading, and follow-up logic.
@@ -43,6 +45,8 @@ use mod_peerreviewstudio\local\service\dashboard_service;
  * @covers      ::peerreviewstudio_save_review
  * @covers      ::peerreviewstudio_refresh_submission_grade
  * @covers      ::peerreviewstudio_process_review_followups
+ * @covers      ::peerreviewstudio_set_teacher_grade_override
+ * @covers      ::peerreviewstudio_notify_grade_released
  * @covers      \mod_peerreviewstudio\local\service\dashboard_service
  */
 final class locallib_test extends \advanced_testcase {
@@ -925,5 +929,84 @@ final class locallib_test extends \advanced_testcase {
         // A submission whose author was erased by a privacy request is not listed.
         $DB->set_field('peerreviewstudio_submissions', 'userid', 0, ['id' => $suba->id]);
         $this->assertSame(2, dashboard_service::tutor_dashboard($activity)['total']);
+    }
+
+    /**
+     * Subjects of the notifications one user received, in order.
+     *
+     * @param int $userid Recipient.
+     * @return string[]
+     */
+    protected function notification_subjects_for(int $userid): array {
+        $subjects = [];
+        foreach ($this->sink->get_messages() as $message) {
+            if ((int)$message->useridto === $userid && $message->component === 'mod_peerreviewstudio') {
+                $subjects[] = (string)$message->subject;
+            }
+        }
+        return $subjects;
+    }
+
+    public function test_a_teacher_grade_is_announced_on_its_own_and_the_feedback_notice_waits_for_the_feedback(): void {
+        global $DB, $PAGE;
+
+        $activity = $this->create_activity(['workflowmode' => 'manual', 'manualphase' => 'submission', 'name' => 'Essay']);
+        [$a, $b] = $this->create_students(2);
+        $suba = $this->plugingenerator->create_submission($activity, $a->id);
+        $this->plugingenerator->create_submission($activity, $b->id);
+        $DB->set_field('peerreviewstudio', 'manualphase', 'review', ['id' => $activity->id]);
+        $activity = $this->plugingenerator->get_activity($activity);
+        peerreviewstudio_process_assignment_queue($activity);
+        $this->sink->clear();
+
+        $overridesubject = get_string('message_gradeoverride_subject', 'mod_peerreviewstudio', 'Essay');
+        $feedbacksubject = get_string('message_gradereceived_subject', 'mod_peerreviewstudio', 'Essay');
+
+        // The teacher sets a grade while the reviews are still open: the author is told about that grade only.
+        peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 7.0);
+        $this->assertEqualsWithDelta(7.0, $this->gradebook_grade($activity, (int)$a->id), 0.0001);
+        $this->assertSame([$overridesubject], $this->notification_subjects_for((int)$a->id));
+        $this->assertSame(0, (int)$this->reload($suba)->timegradenotified);
+
+        // Saving the same grade again tells nobody; a different grade is announced.
+        peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 7.0);
+        $this->assertSame([$overridesubject], $this->notification_subjects_for((int)$a->id));
+        peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 8.0);
+        $this->assertSame([$overridesubject, $overridesubject], $this->notification_subjects_for((int)$a->id));
+
+        // A review arrives: feedback is still closed, so it is not announced.
+        $this->plugingenerator->create_review(
+            $activity,
+            $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id),
+            3,
+            'A comment from a peer'
+        );
+        $this->assertSame([$overridesubject, $overridesubject], $this->notification_subjects_for((int)$a->id));
+
+        // In the activity the author sees the teacher's grade, and neither the comments nor the peers' grade.
+        $html = $PAGE->get_renderer('mod_peerreviewstudio')->learner_feedback($activity, $this->reload($suba), false, [], []);
+        $this->assertStringContainsString(format_float(8.0, 2) . ' / ' . format_float(100.0, 2), $html);
+        $this->assertStringContainsString(get_string('gradeoverridden', 'mod_peerreviewstudio'), $html);
+        $this->assertStringContainsString(get_string('feedbackpending_comments_manual', 'mod_peerreviewstudio'), $html);
+        $this->assertStringNotContainsString('A comment from a peer', $html);
+        $this->assertStringNotContainsString(get_string('gradesubmissioncomponent', 'mod_peerreviewstudio'), $html);
+        // Without a teacher grade nothing is shown before the release.
+        $subb = peerreviewstudio_get_user_submission((int)$activity->id, (int)$b->id);
+        $html = $PAGE->get_renderer('mod_peerreviewstudio')->learner_feedback($activity, $subb, false, [], []);
+        $this->assertStringContainsString(get_string('feedbackpending_manual', 'mod_peerreviewstudio'), $html);
+        $this->assertStringNotContainsString(get_string('gradefinalcomponent', 'mod_peerreviewstudio'), $html);
+
+        // The teacher opens the feedback: now, and only once, the author is told the feedback can be read.
+        $DB->set_field('peerreviewstudio', 'manualphase', 'feedback', ['id' => $activity->id]);
+        $activity = $this->plugingenerator->get_activity($activity);
+        peerreviewstudio_release_feedback($activity);
+        $this->assertSame(
+            [$overridesubject, $overridesubject, $feedbacksubject],
+            $this->notification_subjects_for((int)$a->id)
+        );
+        $this->assertGreaterThan(0, (int)$this->reload($suba)->timegradenotified);
+        peerreviewstudio_release_feedback($activity);
+        $this->assertCount(3, $this->notification_subjects_for((int)$a->id));
+        $this->assertEqualsWithDelta(8.0, $this->gradebook_grade($activity, (int)$a->id), 0.0001);
     }
 }

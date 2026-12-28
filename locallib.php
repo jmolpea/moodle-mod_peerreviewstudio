@@ -1210,6 +1210,12 @@ function peerreviewstudio_grades_equal($stored, ?float $calculated): bool {
 /**
  * Set teacher override grade for one submission.
  *
+ * The override is released at once, whatever the phase, and the author is
+ * told about that grade only: the notice does not announce the feedback,
+ * which may still be closed, and it leaves the "feedback available" notice
+ * for the moment feedback really opens. Saving the same grade again tells
+ * nobody.
+ *
  * @param stdClass $activity Activity record.
  * @param int $submissionid Submission id.
  * @param float|null $override Override grade or null to clear.
@@ -1222,6 +1228,7 @@ function peerreviewstudio_set_teacher_grade_override(stdClass $activity, int $su
         'id' => $submissionid,
         'peerreviewstudioid' => $activity->id,
     ], '*', MUST_EXIST);
+    $unchanged = peerreviewstudio_grades_equal($submission->teachergradeoverride, $override);
     $DB->update_record('peerreviewstudio_submissions', (object) [
         'id' => $submissionid,
         'teachergradeoverride' => $override,
@@ -1242,9 +1249,8 @@ function peerreviewstudio_set_teacher_grade_override(stdClass $activity, int $su
 
     peerreviewstudio_refresh_submission_grade($activity, $submissionid);
 
-    if ($override !== null && (int)$submission->userid > 0) {
-        peerreviewstudio_send_notification($activity, 'gradereceived', (int)$submission->userid);
-        $DB->set_field('peerreviewstudio_submissions', 'timegradenotified', time(), ['id' => $submissionid]);
+    if ($override !== null && !$unchanged && (int)$submission->userid > 0) {
+        peerreviewstudio_send_notification($activity, 'gradereceived', (int)$submission->userid, null, 'gradeoverride');
     }
 }
 
@@ -1262,7 +1268,9 @@ function peerreviewstudio_notify_grade_released(stdClass $activity, int $submiss
     if (!$submission || (int)$submission->userid <= 0 || (int)$submission->timegradenotified > 0) {
         return false;
     }
-    if (!peerreviewstudio_grade_is_released($activity, $submission)) {
+    // A grade set by the teacher is released at once and has its own notice;
+    // this one waits until the feedback itself can be read.
+    if (!peerreviewstudio_phase_allows_feedback($activity, $submission)) {
         return false;
     }
     // Nothing to announce while the submission has neither feedback nor grade.
@@ -1390,16 +1398,24 @@ function peerreviewstudio_plain_activity_name(stdClass $activity, context_module
  * Send one workflow notification to a user.
  *
  * The subject and body come from the language strings
- * 'message_<provider>_subject' and 'message_<provider>_body', resolved in
- * the recipient's own language, with the activity name as placeholder.
+ * 'message_<text>_subject' and 'message_<text>_body', resolved in the
+ * recipient's own language, with the activity name as placeholder. The
+ * text is the one of the provider unless another one is named.
  *
  * @param stdClass $activity Activity record.
  * @param string $providername Message provider name (see db/messages.php).
  * @param int $userid Recipient user id.
  * @param mixed $a Optional string placeholder payload; defaults to the activity name.
+ * @param string $text Optional name of the text to send through the provider; defaults to the provider name.
  * @return void
  */
-function peerreviewstudio_send_notification(stdClass $activity, string $providername, int $userid, $a = null): void {
+function peerreviewstudio_send_notification(
+    stdClass $activity,
+    string $providername,
+    int $userid,
+    $a = null,
+    string $text = ''
+): void {
     $user = \core_user::get_user($userid);
     if (!$user || !empty($user->deleted) || !empty($user->suspended) || !\core_user::is_real_user($userid)) {
         return;
@@ -1428,8 +1444,9 @@ function peerreviewstudio_send_notification(stdClass $activity, string $provider
     }
     $stringmanager = get_string_manager();
     $lang = !empty($user->lang) ? $user->lang : null;
-    $subject = $stringmanager->get_string('message_' . $providername . '_subject', 'mod_peerreviewstudio', $a, $lang);
-    $body = $stringmanager->get_string('message_' . $providername . '_body', 'mod_peerreviewstudio', $a, $lang);
+    $text = $text !== '' ? $text : $providername;
+    $subject = $stringmanager->get_string('message_' . $text . '_subject', 'mod_peerreviewstudio', $a, $lang);
+    $body = $stringmanager->get_string('message_' . $text . '_body', 'mod_peerreviewstudio', $a, $lang);
     $url = new moodle_url('/mod/peerreviewstudio/view.php', ['id' => (int)$cm->id]);
 
     $message = new \core\message\message();

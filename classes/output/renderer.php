@@ -424,13 +424,28 @@ class renderer extends \plugin_renderer_base {
         $out = $this->card_start($this->str('receivedfeedbackheading'));
 
         if (!$feedbackvisible) {
+            // A grade set by the teacher is released at once, also here: the
+            // learner was told about it. Only that final grade is shown; the
+            // grades proposed by peers stay closed with their comments.
+            $overridden = $submission->teachergradeoverride !== null;
+            $grademax = (float)$activity->grademaxsubmission + (float)$activity->grademaxreview;
+            if ($overridden && $grademax > 0) {
+                $out .= html_writer::start_tag('dl', ['class' => 'peerreviewstudio-grades']);
+                $out .= html_writer::tag('dt', $this->str('gradefinalcomponent'));
+                $out .= html_writer::tag('dd', html_writer::tag('strong', $this->str('gradeoutof', (object) [
+                    'grade' => $this->grade($submission->teachergradeoverride),
+                    'max' => format_float($grademax, 2),
+                ])) . ' ' . $this->chip($this->str('gradeoverridden'), 'phase'));
+                $out .= html_writer::end_tag('dl');
+            }
+            $suffix = $overridden ? 'comments_' : '';
             $mode = (string)$activity->workflowmode;
             if ($mode === 'scheduled' && !empty($activity->timereviewdue)) {
-                $message = $this->str('feedbackpending_scheduled', userdate((int)$activity->timereviewdue));
+                $message = $this->str('feedbackpending_' . $suffix . 'scheduled', userdate((int)$activity->timereviewdue));
             } else if ($mode === 'open') {
-                $message = $this->str('feedbackpending_open');
+                $message = $this->str('feedbackpending_' . $suffix . 'open');
             } else {
-                $message = $this->str('feedbackpending_manual');
+                $message = $this->str('feedbackpending_' . $suffix . 'manual');
             }
             $out .= html_writer::tag('p', $message, ['class' => 'peerreviewstudio-muted']);
             return $out . $this->card_end();
