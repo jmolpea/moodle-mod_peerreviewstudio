@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.1.1 (2026-12-28)
+
+No database change. Settings, capabilities and stored data are untouched.
+
+### Fixed
+- **An AI answer outside the 0 to 100 scale is no longer turned into a
+  grade.** An answer of 140 used to be stored as 100, and one of -5 as 0. With
+  "Use AI review as fallback when no peer review arrives" on and no peer
+  review, that became the highest grade of the submission, released to the
+  learner. Such an answer (and one that is not a finite number) is now a
+  failed evaluation, like a provider error: the task asks again later, with
+  the usual waits, and stores nothing meanwhile. If the provider never
+  answers properly, a submission with peer reviews keeps the grade of its
+  peers, and one without them stays ungraded and listed under "Needs
+  attention", with the tutors told, exactly as when the provider is down. A
+  justified 0 and a 100 are still grades, and a number written as text
+  ("48") is still read. Grades already stored are not recalculated.
+- **An AI answer that arrives after its owner was erased is discarded.** The
+  AI answers after seconds or minutes. If a data deletion request for the
+  author or the reviewer went through meanwhile, the answer was written on
+  the row the deletion had just emptied (grade and AI feedback, which may
+  quote the work), and the log event named the former owner. Results are now
+  stored with one conditional statement that only matches a row still owned
+  by the same person, holding the same version of the work and without an AI
+  result; anything else is dropped without grade, notification or event. The
+  review of an erased reviewer, and the work of an erased author, are not
+  sent in the second request of the same task either. The fallback task also
+  stops without telling the tutors about an author who is no longer there,
+  and it grades the new version if the author replaced the work while the AI
+  was reading the old one. A course reset or the removal of the activity in
+  the middle of an evaluation no longer fails the task.
+- A submission emptied by a data deletion request is no longer given a grade
+  again when grades are recalculated.
+- **The notice of a grade set by the teacher no longer announces feedback
+  that is still closed.** The override is still released at once, to the
+  gradebook and now also to the activity page, where the author sees that
+  final grade (never the grades proposed by the peers) while the comments
+  stay closed. The author gets a notice that says exactly that, and the
+  "feedback available" notice is sent once, when feedback really opens;
+  before, the override used it up. Saving the same grade again notifies
+  nobody. The hint next to the override field explains all this to the
+  teacher.
+- Review comments keep everything after a "<" (as in "i<n" or "x<y"): the
+  rest of the comment used to be cut off. They are still shown escaped.
+
+### Privacy
+- The names of the attached files are no longer sent to the AI: learners
+  often name their files after themselves. The AI is told the position and
+  type of each file ("ATTACHED FILE 1 (docx)"). The notice shown to learners
+  and the privacy description say so.
+- The waiting list of submissions that need a reviewer is now described in
+  the privacy metadata and exported with the submission it belongs to.
+
+### Accessibility and display
+- The two tables of the tutor dashboard sit in a named region that takes the
+  keyboard focus, so a table wider than the screen can be scrolled with the
+  arrow keys.
+- Dark mode: the phase bar and the borders take their colours from the
+  theme (the active phase was almost invisible on a dark background), and
+  links inside the light notice boxes stay readable.
+- Tablets and small laptops, where a course drawer or a block region leaves
+  the activity a narrow column: in the submission and review forms the
+  label goes above its field instead of being broken letter by letter. Long
+  status chips and file names wrap instead of widening the page.
+- The help of "AI grade weight (%)" says that the AI fallback does not use
+  the weight.
+
 ## 1.1.0 (2026-12-14)
 
 ### Added
