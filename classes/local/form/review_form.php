@@ -62,7 +62,10 @@ class review_form extends \moodleform {
                     'rows' => 3,
                     'cols' => 80,
                 ]);
-                $mform->setType($commentfield, PARAM_TEXT);
+                // Plain text, kept as written: comments about code or maths
+                // contain "<", which a tag-stripping type would cut the text at.
+                // Every place that shows them escapes them.
+                $mform->setType($commentfield, PARAM_RAW_TRIMMED);
             }
         }
 
@@ -72,7 +75,7 @@ class review_form extends \moodleform {
             'rows' => 8,
             'cols' => 80,
         ]);
-        $mform->setType('generalcomment', PARAM_TEXT);
+        $mform->setType('generalcomment', PARAM_RAW_TRIMMED);
         $mform->addRule('generalcomment', null, 'required', null, 'client');
         $mform->addHelpButton('generalcomment', 'reviewgeneralcomment', 'mod_peerreviewstudio');
 
