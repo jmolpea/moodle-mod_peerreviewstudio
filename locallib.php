@@ -1156,6 +1156,11 @@ function peerreviewstudio_refresh_submission_grade(stdClass $activity, int $subm
         'id' => $submissionid,
         'peerreviewstudioid' => $activity->id,
     ], '*', MUST_EXIST);
+    if ((int)$submission->userid <= 0) {
+        // Emptied by a data deletion request: it belongs to nobody, so it
+        // has no grade, and the grades erased with it are not worked out again.
+        return;
+    }
 
     $submissiongrade = peerreviewstudio_calculate_submission_grade($activity, $submissionid);
     $reviewgrade = peerreviewstudio_calculate_review_grade($activity, (int)$submission->userid);
@@ -1183,10 +1188,8 @@ function peerreviewstudio_refresh_submission_grade(stdClass $activity, int $subm
         ]);
     }
 
-    if ((int)$submission->userid > 0) {
-        $released = peerreviewstudio_grade_is_released($activity, $submission);
-        peerreviewstudio_grade_user_update($activity, (int)$submission->userid, $released ? $finalgrade : null);
-    }
+    $released = peerreviewstudio_grade_is_released($activity, $submission);
+    peerreviewstudio_grade_user_update($activity, (int)$submission->userid, $released ? $finalgrade : null);
 }
 
 /**

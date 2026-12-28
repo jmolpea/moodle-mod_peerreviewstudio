@@ -41,6 +41,13 @@ class fake_client extends client {
     public array $requests = [];
 
     /**
+     * @var \Closure|null Called while the provider is "thinking": after a request is recorded and before it is
+     *      answered, with the number of the request (1 for the first). It stands for whatever happens on the site
+     *      during the seconds or minutes a real provider takes.
+     */
+    public ?\Closure $whilewaiting = null;
+
+    /**
      * Whether an AI provider is available.
      *
      * @return bool
@@ -71,6 +78,9 @@ class fake_client extends client {
      */
     protected function generate(string $prompt, int $contextid, int $userid): ?string {
         $this->requests[] = (object) ['prompt' => $prompt, 'contextid' => $contextid, 'userid' => $userid];
+        if ($this->whilewaiting !== null) {
+            ($this->whilewaiting)(count($this->requests));
+        }
         if ($this->answer === null) {
             $this->lasterrorcode = $this->errorcode;
             $this->lasterror = 'The fake provider failed with error ' . $this->errorcode;

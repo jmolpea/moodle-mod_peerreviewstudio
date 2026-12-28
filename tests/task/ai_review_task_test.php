@@ -564,4 +564,415 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
         $this->assertSame([], $this->ai->requests);
     }
+
+    /**
+     * Remove one learner from an activity as an approved data deletion request does.
+     *
+     * @param \stdClass $instance Activity instance.
+     * @param \stdClass $user Learner to remove.
+     * @param bool $aslist Whether the request arrives as a list of users of the context.
+     */
+    protected function erase_learner(\stdClass $instance, \stdClass $user, bool $aslist = false): void {
+        $context = \context_module::instance($instance->cmid);
+        if ($aslist) {
+            \mod_peerreviewstudio\privacy\provider::delete_data_for_users(
+                new \core_privacy\local\request\approved_userlist($context, 'mod_peerreviewstudio', [$user->id])
+            );
+        } else {
+            \mod_peerreviewstudio\privacy\provider::delete_data_for_user(
+                new \core_privacy\local\request\approved_contextlist($user, 'mod_peerreviewstudio', [$context->id])
+            );
+        }
+    }
+
+    /**
+     * The plugin events of the given classes, among those collected by a sink.
+     *
+     * @param \phpunit_event_sink $eventsink Event sink.
+     * @param string ...$classes Event classes to keep.
+     * @return \core\event\base[]
+     */
+    protected function ai_events(\phpunit_event_sink $eventsink, string ...$classes): array {
+        return array_values(array_filter(
+            $eventsink->get_events(),
+            static fn($event) => in_array(get_class($event), $classes, true)
+        ));
+    }
+
+    /**
+     * Two learners with AI review on: B has reviewed the work of A.
+     *
+     * @param array $settings Extra activity settings.
+     * @return array [instance, author, reviewer, author's submission, review]
+     */
+    protected function reviewed_submission(array $settings = []): array {
+        $instance = $this->plugingenerator->create_instance(
+            $settings + ['course' => $this->course->id, 'aireviewenabled' => 1, 'aigradeweight' => 50]
+        );
+        $a = $this->create_student();
+        $b = $this->create_student();
+        $suba = $this->plugingenerator->create_submission($instance, $a->id, 'The moon pulls the sea');
+        $this->plugingenerator->create_submission($instance, $b->id);
+        $review = $this->plugingenerator->create_review(
+            $instance,
+            $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id),
+            3,
+            'Solid explanation'
+        );
+        return [$instance, $a, $b, $suba, $review];
+    }
+
+    /**
+     * Ways a data deletion request reaches the plugin.
+     *
+     * @return array[]
+     */
+    public static function erasure_route_provider(): array {
+        return ['one user' => [false], 'list of users' => [true]];
+    }
+
+    /**
+     * An AI grade that comes back after its author was erased must not fill the emptied row again.
+     *
+     * @dataProvider erasure_route_provider
+     * @param bool $aslist Whether the deletion request arrives as a list of users.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('erasure_route_provider')]
+    public function test_an_ai_grade_that_arrives_after_the_author_was_erased_is_discarded(bool $aslist): void {
+        global $DB;
+
+        [$instance, $a, $b, $suba, $review] = $this->reviewed_submission(['aishowreviewedwork' => 1]);
+        set_config('allowshowreviewedwork', 1, 'mod_peerreviewstudio');
+        $this->ai->answer = json_encode(['grade' => 60, 'feedback' => 'It quotes: The moon pulls the sea']);
+        // The author is erased while the provider is answering the first request, which grades their work.
+        $this->ai->whilewaiting = function (int $request) use ($instance, $a, $aslist): void {
+            if ($request === 1) {
+                $this->erase_learner($instance, $a, $aslist);
+            }
+        };
+
+        $eventsink = $this->redirectEvents();
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+        $graded = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_submission_graded::class);
+        $assessed = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_review_assessed::class);
+        $eventsink->close();
+
+        // The row stays as the deletion left it, and nothing is attributed to the former author.
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertSame(0, (int)$submission->userid);
+        $this->assertNull($submission->aigrade);
+        $this->assertSame('', (string)$submission->aifeedback);
+        $this->assertNull($submission->submissiongrade);
+        $this->assertNull($submission->finalgrade);
+        $this->assertSame([], $graded);
+        $this->assertSame([], \mod_peerreviewstudio\privacy\provider::get_contexts_for_userid((int)$a->id)->get_contextids());
+
+        // The reviewer is still there: their review is assessed, without the erased work.
+        $this->assertCount(2, $this->ai->requests);
+        $this->assertEquals($b->id, $this->ai->requests[1]->userid);
+        $this->assertStringNotContainsString('The moon pulls the sea', $this->ai->requests[1]->prompt);
+        $this->assertStringContainsString(ai_review_task::REVIEWED_WORK_NOT_SHOWN, $this->ai->requests[1]->prompt);
+        $this->assertCount(1, $assessed);
+        $this->assertEqualsWithDelta(
+            60.0,
+            (float)$DB->get_field('peerreviewstudio_reviews', 'aireviewergrade', ['id' => $review->id]),
+            0.0001
+        );
+    }
+
+    /**
+     * An AI assessment that comes back after its reviewer was erased must not fill the emptied review again.
+     *
+     * @dataProvider erasure_route_provider
+     * @param bool $aslist Whether the deletion request arrives as a list of users.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('erasure_route_provider')]
+    public function test_an_ai_assessment_that_arrives_after_the_reviewer_was_erased_is_discarded(bool $aslist): void {
+        global $DB;
+
+        [$instance, $a, $b, $suba, $review] = $this->reviewed_submission();
+        $this->ai->answer = json_encode(['grade' => 60, 'feedback' => 'It quotes: Solid explanation']);
+        // The reviewer is erased while the provider is answering the second request, which assesses their review.
+        $this->ai->whilewaiting = function (int $request) use ($instance, $b, $aslist): void {
+            if ($request === 2) {
+                $this->erase_learner($instance, $b, $aslist);
+            }
+        };
+
+        $eventsink = $this->redirectEvents();
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+        $graded = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_submission_graded::class);
+        $assessed = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_review_assessed::class);
+        $eventsink->close();
+
+        $stored = $DB->get_record('peerreviewstudio_reviews', ['id' => $review->id]);
+        $this->assertSame(0, (int)$stored->reviewerid);
+        $this->assertNull($stored->aireviewergrade);
+        $this->assertSame('', (string)$stored->aireviewerfeedback);
+        $this->assertSame('', (string)$stored->generalcomment);
+        $this->assertSame([], $assessed);
+
+        // The author was not erased: their one AI grade is stored and blended with the grade the review proposed.
+        $this->assertCount(1, $graded);
+        $this->assertEquals($a->id, $graded[0]->relateduserid);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertEqualsWithDelta(60.0, (float)$submission->aigrade, 0.0001);
+        $this->assertEqualsWithDelta(80.0, (float)$submission->submissiongrade, 0.0001);
+    }
+
+    public function test_nothing_a_reviewer_wrote_is_sent_to_the_ai_once_they_were_erased(): void {
+        global $DB;
+
+        [$instance, $a, $b, $suba, $review] = $this->reviewed_submission();
+        $this->ai->answer_with(60.0);
+        // The reviewer is erased while the provider is still grading the author's work.
+        $this->ai->whilewaiting = function (int $request) use ($instance, $b): void {
+            if ($request === 1) {
+                $this->erase_learner($instance, $b);
+            }
+        };
+
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        // The review, read before the deletion, never leaves the site.
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertEquals($a->id, $this->ai->requests[0]->userid);
+        $this->assertNull($DB->get_field('peerreviewstudio_reviews', 'aireviewergrade', ['id' => $review->id]));
+        // The author's grade is still worked out with the AI grade that did arrive in time.
+        $this->assertEqualsWithDelta(
+            80.0,
+            (float)$DB->get_field('peerreviewstudio_submissions', 'submissiongrade', ['id' => $suba->id]),
+            0.0001
+        );
+    }
+
+    public function test_an_ai_answer_that_arrives_after_the_activity_was_emptied_is_discarded(): void {
+        global $DB;
+
+        [$instance, , , , $review] = $this->reviewed_submission();
+        $this->ai->answer_with(60.0);
+        // Every learner's data in the context is deleted (expired context, course reset) during the first request.
+        $this->ai->whilewaiting = function (int $request) use ($instance): void {
+            if ($request === 1) {
+                \mod_peerreviewstudio\privacy\provider::delete_data_for_all_users_in_context(
+                    \context_module::instance($instance->cmid)
+                );
+            }
+        };
+
+        // The task ends quietly: it neither fails nor brings any row back.
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertSame(0, $DB->count_records('peerreviewstudio_submissions'));
+        $this->assertSame(0, $DB->count_records('peerreviewstudio_reviews'));
+    }
+
+    /**
+     * Create an escalated, unreviewed submission waiting for the AI fallback review.
+     *
+     * @param array $settings Extra activity settings.
+     * @return array [instance, activity record, author, submission]
+     */
+    protected function escalated_submission(array $settings = []): array {
+        global $DB;
+
+        $instance = $this->plugingenerator->create_instance($settings + [
+            'course' => $this->course->id,
+            'aireviewenabled' => 1,
+            'aifallbackenabled' => 1,
+        ]);
+        $activity = $this->plugingenerator->get_activity($instance);
+        $a = $this->create_student();
+        $suba = $this->plugingenerator->create_submission($instance, $a->id, 'Lonely essay');
+        $DB->set_field('peerreviewstudio_queue', 'timecreated', time() - 5 * DAYSECS, ['submissionid' => $suba->id]);
+        $this->assertSame(1, peerreviewstudio_escalate_unresolved_submissions($activity));
+        $this->sink->clear();
+
+        return [$instance, $activity, $a, $suba];
+    }
+
+    /**
+     * Whether the AI answers the fallback request or keeps failing until the task gives up.
+     *
+     * @return array[]
+     */
+    public static function fallback_erasure_provider(): array {
+        return [
+            'answered, one user' => [70.0, false],
+            'answered, list of users' => [70.0, true],
+            'provider failed for good, one user' => [null, false],
+        ];
+    }
+
+    /**
+     * A fallback answer that comes back after the author was erased grades nobody and names nobody.
+     *
+     * @dataProvider fallback_erasure_provider
+     * @param float|null $answer Grade the AI answers with; null when the provider fails.
+     * @param bool $aslist Whether the deletion request arrives as a list of users.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('fallback_erasure_provider')]
+    public function test_a_fallback_answer_that_arrives_after_the_author_was_erased_is_discarded(
+        ?float $answer,
+        bool $aslist
+    ): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        [$instance, $activity, $a, $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $this->ai->answer_with($answer);
+        $this->ai->whilewaiting = function () use ($instance, $a, $aslist): void {
+            $this->erase_learner($instance, $a, $aslist);
+        };
+
+        $eventsink = $this->redirectEvents();
+        $task = new ai_fallback_review_task();
+        // A failing provider is at the point where the task stops retrying and would tell the tutors.
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id]);
+        $graded = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_submission_graded::class);
+        $eventsink->close();
+
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertSame(0, (int)$submission->userid);
+        $this->assertNull($submission->aigrade);
+        $this->assertSame('', (string)$submission->aifeedback);
+        $this->assertNull($submission->finalgrade);
+        $this->assertSame([], $graded);
+        // Neither the former author nor the tutors are told anything about the erased work.
+        $this->assertSame([], $this->sink->get_messages());
+        $grades = grade_get_grades($this->course->id, 'mod', 'peerreviewstudio', $instance->id, $a->id);
+        $this->assertNull($grades->items[0]->grades[$a->id]->grade);
+        $this->assertSame([], peerreviewstudio_get_tutor_incident_rows($activity));
+    }
+
+    public function test_fallback_grades_the_new_version_when_the_work_changed_meanwhile(): void {
+        global $DB;
+
+        [$instance, $activity, $a, $suba] = $this->escalated_submission(['workflowmode' => 'open']);
+        $this->ai->answer_with(70.0);
+        // The author replaces the work while the AI is reading the previous version.
+        $this->ai->whilewaiting = static function (int $request) use ($DB, $suba): void {
+            if ($request === 1) {
+                $DB->update_record('peerreviewstudio_submissions', (object) [
+                    'id' => $suba->id,
+                    'onlinetext' => 'A better essay',
+                    'timesubmitted' => time() + 60,
+                ]);
+            }
+        };
+
+        // The grade of the old version is not kept: the task fails so the new version is graded on the next run.
+        try {
+            $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+            $this->fail('The task must be retried when the work changed.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aifallbackfailed', $e->errorcode);
+        }
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertSame([], $this->sink->get_messages());
+
+        $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+        $this->assertStringContainsString('A better essay', end($this->ai->requests)->prompt);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertEqualsWithDelta(70.0, (float)$submission->finalgrade, 0.0001);
+        $this->assertSame('closed', $submission->status);
+        $this->assertNotEmpty($activity);
+    }
+
+    /**
+     * Answers that are not a grade from 0 to 100.
+     *
+     * @return array[]
+     */
+    public static function out_of_scale_provider(): array {
+        return ['above the scale' => [140.0], 'below the scale' => [-5.0]];
+    }
+
+    /**
+     * An answer outside the 0-100 scale is a failed evaluation, not the highest or the lowest grade.
+     *
+     * @dataProvider out_of_scale_provider
+     * @param float $answer Grade the AI answers with.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('out_of_scale_provider')]
+    public function test_fallback_never_turns_an_out_of_scale_answer_into_a_grade(float $answer): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        [$instance, $activity, $a, $suba] = $this->escalated_submission(['grademaxsubmission' => 80]);
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $this->ai->answer_with($answer);
+
+        // The answer is asked again later, like any other failure of the provider.
+        try {
+            $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+            $this->fail('An answer outside the scale must fail the task so it is retried.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aifallbackfailed', $e->errorcode);
+        }
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertNull($submission->aigrade);
+        $this->assertNull($submission->finalgrade);
+        $this->assertNotSame('closed', $submission->status);
+        $grades = grade_get_grades($this->course->id, 'mod', 'peerreviewstudio', $instance->id, $a->id);
+        $this->assertNull($grades->items[0]->grades[$a->id]->grade);
+        $this->assertSame([], $this->sink->get_messages());
+
+        // If the provider never answers properly, the learner is left ungraded and visible, not graded 80 out of 80.
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id]);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'finalgrade', ['id' => $suba->id]));
+        $messages = $this->sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame('tutorescalation', reset($messages)->eventtype);
+        $this->assertEquals($teacher->id, reset($messages)->useridto);
+        $incidents = peerreviewstudio_get_tutor_incident_rows($activity);
+        $this->assertSame('escalated', reset($incidents)->incidenttype);
+
+        // A proper answer on a later run is used as it is: a justified zero is a zero.
+        $this->ai->answer_with(0.0);
+        $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertEqualsWithDelta(0.0, (float)$submission->aigrade, 0.0001);
+        $this->assertNotNull($submission->finalgrade);
+        $this->assertEqualsWithDelta(0.0, (float)$submission->finalgrade, 0.0001);
+        $this->assertSame('closed', $submission->status);
+    }
+
+    public function test_an_out_of_scale_answer_does_not_change_a_peer_grade_or_a_teacher_grade(): void {
+        global $DB;
+
+        [$instance, $a, $b, $suba, $review] = $this->reviewed_submission(['grademaxsubmission' => 80, 'grademaxreview' => 20]);
+        $activity = $this->plugingenerator->get_activity($instance);
+        peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 55.0);
+        $this->ai->answer_with(140.0);
+
+        try {
+            $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+            $this->fail('An answer outside the scale must fail the task so it is retried.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aireviewfailed', $e->errorcode);
+        }
+        // Once the task gives up, the peers' grade stands alone and the reviewer keeps the full credit.
+        $task = new ai_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['reviewid' => $review->id]);
+
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertNull($submission->aigrade);
+        $this->assertGreaterThan(0, (int)$submission->aitimegraded);
+        $this->assertEqualsWithDelta(80.0, (float)$submission->submissiongrade, 0.0001);
+        $this->assertEqualsWithDelta(55.0, (float)$submission->finalgrade, 0.0001);
+        $this->assertNull($DB->get_field('peerreviewstudio_reviews', 'aireviewergrade', ['id' => $review->id]));
+        $this->assertEqualsWithDelta(
+            20.0,
+            (float)$DB->get_field('peerreviewstudio_submissions', 'reviewgrade', ['userid' => $b->id]),
+            0.0001
+        );
+        $this->assertNotEmpty($a);
+    }
 }

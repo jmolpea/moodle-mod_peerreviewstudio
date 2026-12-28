@@ -361,10 +361,15 @@ class provider implements
     /**
      * Delete or anonymise one user's data in one activity.
      *
-     * The user's own work is erased. What the user wrote about other
-     * people's work, and what others wrote about the user's work, is
-     * stripped of identity and free text but the rows are kept, so the
-     * grades of the other participants do not change.
+     * The user's own work is erased and its row unlinked. What the user
+     * wrote about other people's work is stripped of identity and free text
+     * but the rows are kept, so the grades of the other participants do not
+     * change. What others wrote about the user's work is their own data and
+     * stays with them.
+     *
+     * AI evaluations that are still running for these rows store their
+     * result with a condition on the owner (see the AI review task), so an
+     * answer that arrives after this never fills the emptied rows again.
      *
      * @param int $activityid Activity id.
      * @param context $context Module context.

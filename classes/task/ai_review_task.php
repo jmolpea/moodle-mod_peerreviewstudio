@@ -98,13 +98,13 @@ class ai_review_task extends \core\task\adhoc_task {
             } else {
                 $result = $this->evaluate_submission($activity, $context, $activitycontext, $work['text'], $authorid);
                 if ($result !== null) {
-                    $DB->update_record('peerreviewstudio_submissions', (object) [
-                        'id' => $submission->id,
-                        'aigrade' => $result['grade'],
-                        'aifeedback' => $result['feedback'],
-                        'aitimegraded' => $now,
-                    ]);
-                    $this->trigger_submission_graded($context, $submission, false);
+                    // The answer took a while: it is only kept if the work is
+                    // still the same and still belongs to the same person.
+                    if ($this->store_submission_result($submission, $result, $now)) {
+                        $this->trigger_submission_graded($context, $submission, false);
+                    } else {
+                        mtrace('The AI grade of submission ' . $submission->id . ' arrived too late and was discarded.');
+                    }
                 } else {
                     $failed['peerreviewstudio_submissions'] = (int)$submission->id;
                     $failure = $client->last_error();
@@ -113,9 +113,22 @@ class ai_review_task extends \core\task\adhoc_task {
             }
         }
 
+        // The first request may have taken long enough for a data deletion
+        // request, a course reset, or the removal of the activity to go
+        // through. Nothing a person wrote is sent after that: both records
+        // are read again and must still belong to the same people.
+        $currentreview = $DB->get_record('peerreviewstudio_reviews', ['id' => $review->id]);
+        $reviewunchanged = $currentreview && (string)$currentreview->status === 'submitted'
+            && (int)$currentreview->reviewerid === $reviewerid
+            && (int)$currentreview->timesubmitted === (int)$review->timesubmitted;
+        if ((int)$DB->get_field('peerreviewstudio_submissions', 'userid', ['id' => $submission->id]) !== $authorid) {
+            // The author's work was erased: it must not travel with the review.
+            $work = ['text' => '', 'readable' => false, 'unreadable' => []];
+        }
+
         // 2. AI grade for the reviewer's feedback quality (stored as 0-100),
         // once the reviewer has accepted the site AI policy.
-        if ($review->aireviewergrade === null && (int)$review->aitimegraded === 0 && $reviewerid > 0) {
+        if ($reviewunchanged && $review->aireviewergrade === null && (int)$review->aitimegraded === 0 && $reviewerid > 0) {
             if (!$client->has_accepted_policy($reviewerid)) {
                 mtrace('The author of review ' . $review->id . ' has not accepted the AI policy; it is not assessed by AI.');
             } else {
@@ -142,17 +155,15 @@ class ai_review_task extends \core\task\adhoc_task {
                     $reviewerid
                 );
                 if ($result !== null) {
-                    $DB->update_record('peerreviewstudio_reviews', (object) [
-                        'id' => $review->id,
-                        'aireviewergrade' => $result['grade'],
-                        'aireviewerfeedback' => $result['feedback'],
-                        'aitimegraded' => $now,
-                    ]);
-                    \mod_peerreviewstudio\event\ai_review_assessed::create([
-                        'objectid' => (int)$review->id,
-                        'context' => $context,
-                        'relateduserid' => $reviewerid,
-                    ])->trigger();
+                    if ($this->store_review_result($review, $result, $now)) {
+                        \mod_peerreviewstudio\event\ai_review_assessed::create([
+                            'objectid' => (int)$review->id,
+                            'context' => $context,
+                            'relateduserid' => $reviewerid,
+                        ])->trigger();
+                    } else {
+                        mtrace('The AI assessment of review ' . $review->id . ' arrived too late and was discarded.');
+                    }
                 } else {
                     $failed['peerreviewstudio_reviews'] = (int)$review->id;
                     $failure = $client->last_error();
@@ -161,7 +172,11 @@ class ai_review_task extends \core\task\adhoc_task {
             }
         }
 
-        // Refresh the stored grades that depend on the new AI results.
+        // Refresh the stored grades that depend on the new AI results. The
+        // records may be gone by now (course reset, activity deleted).
+        if (!$DB->record_exists('peerreviewstudio_submissions', ['id' => $submission->id])) {
+            return;
+        }
         \peerreviewstudio_refresh_submission_grade($activity, (int)$submission->id);
         $reviewersubmission = \peerreviewstudio_get_user_submission((int)$activity->id, $reviewerid);
         if ($reviewersubmission) {
@@ -180,6 +195,87 @@ class ai_review_task extends \core\task\adhoc_task {
         foreach ($failed as $table => $recordid) {
             $DB->set_field($table, 'aitimegraded', $now, ['id' => $recordid]);
         }
+    }
+
+    /**
+     * Store the AI grade of a submission, unless the answer arrived too late.
+     *
+     * The AI answers after seconds or minutes, with no lock or transaction
+     * held meanwhile. In that time the author may have been removed by a
+     * data deletion request (the row is kept, emptied and unlinked), or may
+     * have replaced the work. The result is therefore written with a single
+     * conditional statement: it only lands on a row that still belongs to
+     * the same author, still holds the version of the work that was read,
+     * and has no AI grade yet. Whatever does not meet that is discarded, so
+     * an erased row is never filled in again.
+     *
+     * @param \stdClass $submission Submission record as it was read before asking the AI.
+     * @param array $result ['grade' => float 0-100, 'feedback' => string].
+     * @param int $now Time recorded for the evaluation.
+     * @return bool Whether the result was stored.
+     */
+    protected function store_submission_result(\stdClass $submission, array $result, int $now): bool {
+        global $DB;
+
+        $DB->execute(
+            "UPDATE {peerreviewstudio_submissions}
+                SET aigrade = :aigrade, aifeedback = :aifeedback, aitimegraded = :aitimegraded
+              WHERE id = :id
+                AND userid = :userid
+                AND timesubmitted = :timesubmitted
+                AND aigrade IS NULL",
+            [
+                'aigrade' => $result['grade'],
+                'aifeedback' => $result['feedback'],
+                'aitimegraded' => $now,
+                'id' => (int)$submission->id,
+                'userid' => (int)$submission->userid,
+                'timesubmitted' => (int)$submission->timesubmitted,
+            ]
+        );
+
+        $stored = $DB->get_record('peerreviewstudio_submissions', ['id' => $submission->id], 'id, userid, aigrade, aitimegraded');
+        return $stored && (int)$stored->userid === (int)$submission->userid && (int)$submission->userid > 0
+            && $stored->aigrade !== null && (int)$stored->aitimegraded === $now;
+    }
+
+    /**
+     * Store the AI assessment of a review, unless the answer arrived too late.
+     *
+     * Same rule as {@see self::store_submission_result()}: the row must still
+     * be a submitted review of the same reviewer, with no AI assessment yet.
+     *
+     * @param \stdClass $review Review record as it was read before asking the AI.
+     * @param array $result ['grade' => float 0-100, 'feedback' => string].
+     * @param int $now Time recorded for the evaluation.
+     * @return bool Whether the result was stored.
+     */
+    protected function store_review_result(\stdClass $review, array $result, int $now): bool {
+        global $DB;
+
+        $DB->execute(
+            "UPDATE {peerreviewstudio_reviews}
+                SET aireviewergrade = :aireviewergrade, aireviewerfeedback = :aireviewerfeedback, aitimegraded = :aitimegraded
+              WHERE id = :id
+                AND reviewerid = :reviewerid
+                AND status = :status
+                AND timesubmitted = :timesubmitted
+                AND aireviewergrade IS NULL",
+            [
+                'aireviewergrade' => $result['grade'],
+                'aireviewerfeedback' => $result['feedback'],
+                'aitimegraded' => $now,
+                'id' => (int)$review->id,
+                'reviewerid' => (int)$review->reviewerid,
+                'status' => 'submitted',
+                'timesubmitted' => (int)$review->timesubmitted,
+            ]
+        );
+
+        $fields = 'id, reviewerid, aireviewergrade, aitimegraded';
+        $stored = $DB->get_record('peerreviewstudio_reviews', ['id' => $review->id], $fields);
+        return $stored && (int)$stored->reviewerid === (int)$review->reviewerid && (int)$review->reviewerid > 0
+            && $stored->aireviewergrade !== null && (int)$stored->aitimegraded === $now;
     }
 
     /**

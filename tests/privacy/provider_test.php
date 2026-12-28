@@ -185,7 +185,7 @@ final class provider_test extends provider_testcase {
     }
 
     public function test_deleting_an_author_erases_the_work_and_frees_the_reviewers(): void {
-        global $DB;
+        global $CFG, $DB;
 
         $contextlist = new approved_contextlist($this->author, 'mod_peerreviewstudio', [$this->context->id]);
         provider::delete_data_for_user($contextlist);
@@ -209,6 +209,17 @@ final class provider_test extends provider_testcase {
 
         // The reviewer keeps their own data.
         $this->assertSame(
+        // The row belongs to nobody now: working the grades out again does not bring the erased grade back,
+        // although the review it received is kept.
+        require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
+        \peerreviewstudio_refresh_submission_grade(
+            $DB->get_record('peerreviewstudio', ['id' => $this->instance->id], '*', MUST_EXIST),
+            (int)$submission->id
+        );
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $this->submission->id]);
+        $this->assertNull($submission->submissiongrade);
+        $this->assertNull($submission->finalgrade);
+
             'Reviewer general comment',
             $DB->get_field('peerreviewstudio_reviews', 'generalcomment', ['reviewerid' => $this->reviewer->id])
         );

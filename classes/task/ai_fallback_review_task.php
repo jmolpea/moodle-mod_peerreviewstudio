@@ -86,22 +86,46 @@ class ai_fallback_review_task extends ai_review_task {
                 $work['text'],
                 $authorid
             );
+            // The answer took a while. If the author was removed meanwhile
+            // (data deletion request, course reset, activity deleted) there
+            // is nobody left to grade or to tell the tutors about.
+            $current = $DB->get_record('peerreviewstudio_submissions', ['id' => $submission->id]);
+            if (!$current || (int)$current->userid !== $authorid) {
+                mtrace('Submission ' . $submission->id . ' no longer belongs to its author; the AI answer was discarded.');
+                return;
+            }
             if ($result === null) {
+                // This covers an answer that is not a valid grade (for example
+                // one outside the 0-100 scale): it is asked again later, and
+                // never turned into a grade.
                 if ($this->should_retry($client->last_error(), $client->is_rate_limited())) {
                     throw new \moodle_exception('aifallbackfailed', 'mod_peerreviewstudio', '', $client->last_error());
                 }
-                // The provider keeps failing: a person has to step in.
-                \peerreviewstudio_notify_tutors_of_unresolved($activity, [$submission]);
+                // The provider keeps failing: the submission stays ungraded
+                // and visible as an incident, and the tutors are told.
+                \peerreviewstudio_notify_tutors_of_unresolved($activity, [$current]);
                 return;
             }
 
-            $DB->update_record('peerreviewstudio_submissions', (object) [
-                'id' => $submission->id,
-                'aigrade' => $result['grade'],
-                'aifeedback' => $result['feedback'],
-                'aitimegraded' => time(),
-            ]);
-            $this->trigger_submission_graded($context, $submission, true);
+            if (!$this->store_submission_result($submission, $result, time())) {
+                $current = $DB->get_record('peerreviewstudio_submissions', ['id' => $submission->id]);
+                if ($current && (int)$current->userid === $authorid && $current->aigrade === null) {
+                    // The author replaced the work while the AI was reading
+                    // the previous version: grade the new one on the next run.
+                    throw new \moodle_exception(
+                        'aifallbackfailed',
+                        'mod_peerreviewstudio',
+                        '',
+                        get_string('aierror_stale', 'mod_peerreviewstudio')
+                    );
+                }
+                if (!$current || (int)$current->userid !== $authorid) {
+                    mtrace('Submission ' . $submission->id . ' no longer belongs to its author; the AI answer was discarded.');
+                    return;
+                }
+            } else {
+                $this->trigger_submission_graded($context, $submission, true);
+            }
         }
 
         // The AI review stands in for the missing peer reviews: the
