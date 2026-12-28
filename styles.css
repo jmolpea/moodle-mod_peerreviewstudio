@@ -365,3 +365,10 @@
         grid-template-columns: 1fr;
     }
 }
+/* The wrap is a named region that takes the keyboard focus, so a table
+   wider than the screen can be scrolled without a mouse. */
+.path-mod-peerreviewstudio .peerreviewstudio-table-wrap:focus-visible {
+    outline: 3px solid var(--bs-emphasis-color, #1f2937);
+    outline-offset: 2px;
+}
+

@@ -784,7 +784,27 @@ class renderer extends \plugin_renderer_base {
             ];
         }
 
-        return html_writer::div(html_writer::table($table), 'peerreviewstudio-table-wrap');
+        return $this->table_wrap($table);
+    }
+
+    /**
+     * Wrap a wide table in a region that scrolls sideways on narrow screens.
+     *
+     * The region carries the caption of the table as its name and takes the
+     * keyboard focus, so it can be scrolled with the arrow keys. Moodle's own
+     * scrolling wrapper is left out: it has no name and cannot be focused,
+     * and it would be the one that scrolls.
+     *
+     * @param html_table $table Table with a caption.
+     * @return string
+     */
+    protected function table_wrap(html_table $table): string {
+        $table->responsive = false;
+        return html_writer::div(html_writer::table($table), 'peerreviewstudio-table-wrap', [
+            'role' => 'region',
+            'aria-label' => (string)$table->caption,
+            'tabindex' => 0,
+        ]);
     }
 
     /**
@@ -827,7 +847,7 @@ class renderer extends \plugin_renderer_base {
                 $blocked,
             ];
         }
-        $out .= html_writer::div(html_writer::table($table), 'peerreviewstudio-table-wrap');
+        $out .= $this->table_wrap($table);
         $out .= html_writer::tag('p', $this->str('dashboardincidentreasonhint'), ['class' => 'peerreviewstudio-muted']);
 
         return $out . $this->card_end();
