@@ -35,6 +35,12 @@ class rubric_copy {
     /** Source activities offered at most. */
     const MAX_SOURCES = 200;
 
+    /** Activities examined at most to build the list of sources. */
+    const MAX_SCANNED = 1000;
+
+    /** Courses the user is enrolled in that are searched before the rest of the site. */
+    const MAX_ENROLLED_COURSES = 500;
+
     /**
      * Whether the site offers the rubric copy.
      *
@@ -62,72 +68,115 @@ class rubric_copy {
     /**
      * Activities whose rubric the current user may copy into the target.
      *
-     * Those of the same course come first. Only activities the user may
-     * edit are offered, the target is left out, and the list stops at
-     * MAX_SOURCES.
+     * Those of the same course come first, then those of the courses the
+     * user is enrolled in, then the rest by course name. Only activities
+     * the user may edit are offered, the target is left out, and the list
+     * stops at MAX_SOURCES. The search is bounded: it looks at activities,
+     * never at the whole list of courses, and at MAX_SCANNED of them at
+     * most, so the page costs the same on a site with thousands of courses.
      *
      * @param \stdClass $target Target activity record.
      * @return \stdClass[] Activity id => object with id, name, cmid, courseid and coursename (all plain text).
      */
     public static function sources(\stdClass $target): array {
-        global $DB;
-
-        $courses = get_user_capability_course(self::CAPABILITY, null, true, 'fullname', 'fullname ASC');
-        if (!$courses) {
-            return [];
-        }
-        $coursenames = [];
-        foreach ($courses as $course) {
-            $coursenames[(int)$course->id] = (string)$course->fullname;
-        }
-        // The course of the target first.
-        $courseids = array_keys($coursenames);
-        usort($courseids, static fn(int $a, int $b): int => ($b === (int)$target->course) <=> ($a === (int)$target->course));
+        global $DB, $USER;
 
         $sources = [];
-        foreach (array_chunk($courseids, 500) as $chunk) {
-            [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'course');
-            $records = $DB->get_records_sql(
-                "SELECT p.id, p.name, p.course, cm.id AS cmid
-                   FROM {peerreviewstudio} p
-                   JOIN {modules} m ON m.name = 'peerreviewstudio'
-                   JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = p.id
-                  WHERE p.course {$insql}
-                    AND p.id <> :targetid
-                    AND cm.deletioninprogress = 0
-               ORDER BY p.name ASC, p.id ASC",
-                $params + ['targetid' => (int)$target->id]
-            );
-            // Keep the order of the courses, the target's first.
-            $bycourse = [];
-            foreach ($records as $record) {
-                $bycourse[(int)$record->course][] = $record;
-            }
-            foreach ($chunk as $courseid) {
-                foreach ($bycourse[$courseid] ?? [] as $record) {
-                    $context = \context_module::instance((int)$record->cmid, IGNORE_MISSING);
-                    if (!$context || !has_capability(self::CAPABILITY, $context)) {
-                        continue;
-                    }
-                    $sources[(int)$record->id] = (object)[
-                        'id' => (int)$record->id,
-                        'cmid' => (int)$record->cmid,
-                        'courseid' => $courseid,
-                        'name' => format_string($record->name, true, ['context' => $context]),
-                        'coursename' => format_string(
-                            $coursenames[$courseid],
-                            true,
-                            ['context' => \context_course::instance($courseid)]
-                        ),
-                    ];
-                    if (count($sources) >= self::MAX_SOURCES) {
-                        return $sources;
-                    }
-                }
-            }
+        $budget = self::MAX_SCANNED;
+        $targetcourse = (int)$target->course;
+
+        // 1. The course of the target.
+        self::scan('p.course = :course', ['course' => $targetcourse], $target, $sources, $budget);
+
+        // 2. The other courses the user is enrolled in.
+        $enrolled = array_map('intval', array_keys(enrol_get_users_courses((int)$USER->id, true, 'id')));
+        $enrolled = array_slice(array_values(array_diff($enrolled, [$targetcourse])), 0, self::MAX_ENROLLED_COURSES);
+        if ($enrolled) {
+            [$insql, $params] = $DB->get_in_or_equal($enrolled, SQL_PARAMS_NAMED, 'mine');
+            self::scan("p.course {$insql}", $params, $target, $sources, $budget);
         }
 
+        // 3. Every other course (a manager or an administrator edits activities without being enrolled).
+        [$notinsql, $params] = $DB->get_in_or_equal(
+            array_merge([$targetcourse], $enrolled),
+            SQL_PARAMS_NAMED,
+            'seen',
+            false
+        );
+        self::scan("p.course {$notinsql}", $params, $target, $sources, $budget);
+
         return $sources;
+    }
+
+    /**
+     * One activity as a source of the rubric of the target, if the current user may use it.
+     *
+     * @param \stdClass $target Target activity record.
+     * @param int $sourceid Source activity id.
+     * @return \stdClass|null As the items of {@see self::sources()}; null when it cannot be used.
+     */
+    public static function source(\stdClass $target, int $sourceid): ?\stdClass {
+        $sources = [];
+        $budget = 1;
+        self::scan('p.id = :sourceid', ['sourceid' => $sourceid], $target, $sources, $budget);
+        return $sources[$sourceid] ?? null;
+    }
+
+    /**
+     * Add to the list the activities that match a condition and that the current user may edit.
+     *
+     * @param string $where Condition on the activity (alias p).
+     * @param array $params Its parameters.
+     * @param \stdClass $target Target activity record, which is never a source.
+     * @param \stdClass[] $sources List being built, by activity id.
+     * @param int $budget Activities that may still be examined; lowered by those examined here.
+     * @return void
+     */
+    protected static function scan(string $where, array $params, \stdClass $target, array &$sources, int &$budget): void {
+        global $DB;
+
+        if ($budget <= 0 || count($sources) >= self::MAX_SOURCES) {
+            return;
+        }
+        $contextfields = \context_helper::get_preload_record_columns_sql('ctx');
+        $records = $DB->get_recordset_sql(
+            "SELECT p.id, p.name, p.course, cm.id AS cmid, c.fullname AS coursefullname, {$contextfields}
+               FROM {peerreviewstudio} p
+               JOIN {modules} m ON m.name = 'peerreviewstudio'
+               JOIN {course_modules} cm ON cm.module = m.id AND cm.instance = p.id
+               JOIN {course} c ON c.id = p.course
+               JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :modulelevel
+              WHERE {$where}
+                AND p.id <> :targetid
+                AND cm.deletioninprogress = 0
+           ORDER BY c.fullname ASC, c.id ASC, p.name ASC, p.id ASC",
+            $params + ['modulelevel' => CONTEXT_MODULE, 'targetid' => (int)$target->id],
+            0,
+            $budget
+        );
+        foreach ($records as $record) {
+            $budget--;
+            \context_helper::preload_from_record($record);
+            $context = \context_module::instance((int)$record->cmid);
+            if (!has_capability(self::CAPABILITY, $context)) {
+                continue;
+            }
+            $sources[(int)$record->id] = (object)[
+                'id' => (int)$record->id,
+                'cmid' => (int)$record->cmid,
+                'courseid' => (int)$record->course,
+                'name' => format_string($record->name, true, ['context' => $context]),
+                'coursename' => format_string(
+                    $record->coursefullname,
+                    true,
+                    ['context' => \context_course::instance((int)$record->course)]
+                ),
+            ];
+            if (count($sources) >= self::MAX_SOURCES) {
+                break;
+            }
+        }
+        $records->close();
     }
 
     /**
@@ -177,7 +226,7 @@ class rubric_copy {
 
         $context = \context_module::instance((int)$targetcm->id);
         require_capability(self::CAPABILITY, $context);
-        if (!array_key_exists($sourceid, self::sources($target))) {
+        if (!self::source($target, $sourceid)) {
             throw new \moodle_exception('rubriccopy_invalidsource', 'mod_peerreviewstudio');
         }
         $reason = self::blocked_reason((int)$target->id);

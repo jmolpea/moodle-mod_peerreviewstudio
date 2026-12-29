@@ -113,7 +113,7 @@ final class rubric_copy_test extends \advanced_testcase {
         $target = $this->activity_with_rubric($this->course, 'Target');
         $sibling = $this->activity_with_rubric($this->course, 'Sibling <b>bold</b>');
         $elsewhere = $this->activity_with_rubric($othercourse, 'Elsewhere');
-        $this->activity_with_rubric($foreigncourse, 'Not mine');
+        $notmine = $this->activity_with_rubric($foreigncourse, 'Not mine');
 
         $this->setUser($this->teacher);
         $sources = rubric_copy::sources($target);
@@ -123,9 +123,40 @@ final class rubric_copy_test extends \advanced_testcase {
         $this->assertSame('Course of the target', $sources[$sibling->id]->coursename);
         $this->assertSame((int)$othercourse->id, $sources[$elsewhere->id]->courseid);
 
+        // One activity can be asked for on its own, with the same rules.
+        $this->assertEquals($sources[$elsewhere->id], rubric_copy::source($target, (int)$elsewhere->id));
+        $this->assertNull(rubric_copy::source($target, (int)$notmine->id));
+        $this->assertNull(rubric_copy::source($target, (int)$target->id));
+        $this->assertNull(rubric_copy::source($target, 999999));
+
         // A learner is offered nothing.
         $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'student'));
         $this->assertSame([], rubric_copy::sources($target));
+        $this->assertNull(rubric_copy::source($target, (int)$sibling->id));
+    }
+
+    public function test_courses_of_the_user_come_before_the_rest_of_the_site(): void {
+        // A manager edits every course; they are enrolled in the last one by name.
+        $manager = $this->getDataGenerator()->create_user();
+        role_assign(
+            $this->getDataGenerator()->create_role(['archetype' => 'manager']),
+            $manager->id,
+            \context_system::instance()
+        );
+        $first = $this->getDataGenerator()->create_course(['fullname' => 'Aardvark course']);
+        $last = $this->getDataGenerator()->create_course(['fullname' => 'Zebra course']);
+        $this->getDataGenerator()->enrol_user($manager->id, $last->id, 'editingteacher');
+        $target = $this->activity_with_rubric($this->course, 'Target');
+        $sibling = $this->activity_with_rubric($this->course, 'Sibling');
+        $unrelated = $this->activity_with_rubric($first, 'Unrelated');
+        $mine = $this->activity_with_rubric($last, 'Mine');
+
+        $this->setUser($manager);
+
+        $this->assertSame(
+            [(int)$sibling->id, (int)$mine->id, (int)$unrelated->id],
+            array_keys(rubric_copy::sources($target))
+        );
     }
 
     public function test_the_copy_replaces_the_whole_rubric_and_leaves_the_source_alone(): void {

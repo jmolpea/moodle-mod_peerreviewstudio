@@ -50,20 +50,26 @@ $PAGE->set_url($pageurl);
 $PAGE->set_title(format_string($activity->name) . ': ' . get_string('rubriccopy_heading', 'mod_peerreviewstudio'));
 $PAGE->set_heading(format_string($course->fullname));
 
-$sources = rubric_copy::sources($activity);
-if ($sourceid && !array_key_exists($sourceid, $sources)) {
+$source = $sourceid ? rubric_copy::source($activity, $sourceid) : null;
+if ($sourceid && !$source) {
     throw new moodle_exception('rubriccopy_invalidsource', 'mod_peerreviewstudio');
 }
 
-if ($confirm && $sourceid) {
+if ($confirm && $source) {
     require_sesskey();
     rubric_copy::copy($activity, $cm, $sourceid);
     redirect(
         new moodle_url('/mod/peerreviewstudio/view.php', ['id' => $cm->id]),
-        get_string('rubriccopy_done', 'mod_peerreviewstudio', $sources[$sourceid]->name),
+        get_string('rubriccopy_done', 'mod_peerreviewstudio', $source->name),
         null,
         \core\output\notification::NOTIFY_SUCCESS
     );
+}
+
+// The list to choose from; the one being previewed is always in it.
+$sources = rubric_copy::sources($activity);
+if ($source) {
+    $sources[$sourceid] = $source;
 }
 
 /** @var \mod_peerreviewstudio\output\renderer $renderer */
