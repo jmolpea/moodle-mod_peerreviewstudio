@@ -654,14 +654,25 @@ class renderer extends \plugin_renderer_base {
     /**
      * Render the result of the matching check (optional, see the site settings).
      *
-     * @param array $check Result of \mod_peerreviewstudio\local\matching_check::for_activity().
+     * A check limited to the groups of the tutor says so first, with the
+     * names of those groups, and in each result.
+     *
+     * @param array $check Result of \mod_peerreviewstudio\local\matching_check::for_dashboard().
      * @return string
      */
     public function matching_check(array $check): string {
+        $suffix = empty($check['owngroups']) ? '' : '_owngroups';
         $out = $this->card_start($this->str('matchingcheck_heading'));
-        $out .= $this->matching_check_result($check['enrolled'], 'matchingcheck_enrolled');
+        if ($suffix !== '') {
+            $out .= html_writer::tag(
+                'p',
+                $this->str('matchingcheck_owngroups', implode(', ', $check['owngroups'])),
+                ['class' => 'peerreviewstudio-notice']
+            );
+        }
+        $out .= $this->matching_check_result($check['enrolled'], 'matchingcheck_enrolled' . $suffix);
         if ($check['submitted'] !== null) {
-            $out .= $this->matching_check_result($check['submitted'], 'matchingcheck_submitted');
+            $out .= $this->matching_check_result($check['submitted'], 'matchingcheck_submitted' . $suffix);
         }
         $out .= html_writer::tag('p', $this->str('matchingcheck_limits'), ['class' => 'peerreviewstudio-muted']);
         return $out . $this->card_end();

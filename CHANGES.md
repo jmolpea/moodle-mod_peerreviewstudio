@@ -59,8 +59,12 @@ upgrade.
   option two learners are matched once at most, so a group needs as many
   pairs as reviews), or more reviews to complete than each submission
   receives. It matches nobody and stores nothing. In separate groups mode a
-  tutor who cannot see every group is not shown it, because it counts all
-  the learners of the activity.
+  tutor who cannot see every group gets the calculation of their own groups
+  only, with a note that says it is not that of the whole activity: learners
+  of other groups are not counted, not even as possible reviewers, and
+  nothing about those groups is shown. That tutor gets no calculation when
+  they are in no group, or when reviewers must come from a different group,
+  because the result then depends on groups they cannot see.
 - **Optional, off by default: resume an abandoned AI grading.** Site setting
   "Resume an abandoned AI grading when a new review arrives". When the AI
   grading of a submission was abandoned because the provider kept failing,

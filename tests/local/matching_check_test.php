@@ -219,33 +219,205 @@ final class matching_check_test extends \advanced_testcase {
         $this->assertIsArray(matching_check::for_dashboard($activity, $cm, $context));
     }
 
-    public function test_a_tutor_limited_to_some_groups_is_not_shown_figures_of_the_whole_activity(): void {
+    /**
+     * The check as the dashboard gives it to one user.
+     *
+     * @param \stdClass $course Course.
+     * @param \stdClass $instance Activity as the generator returns it.
+     * @param \stdClass $user Who looks at the dashboard.
+     * @return array|null
+     */
+    protected function dashboard_check(\stdClass $course, \stdClass $instance, \stdClass $user): ?array {
+        $this->setUser($user);
+        $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+        return matching_check::for_dashboard(
+            $this->getDataGenerator()->get_plugin_generator('mod_peerreviewstudio')->get_activity($instance),
+            $cm,
+            \context_module::instance($cm->id)
+        );
+    }
+
+    /**
+     * Create a group with new learners in it.
+     *
+     * @param \stdClass $course Course.
+     * @param string $name Name of the group.
+     * @param int $learners How many learners to enrol and add.
+     * @return array The group and the list of its learners.
+     */
+    protected function group_with_learners(\stdClass $course, string $name, int $learners): array {
+        $generator = $this->getDataGenerator();
+        $group = $generator->create_group(['courseid' => $course->id, 'name' => $name]);
+        $members = [];
+        for ($number = 0; $number < $learners; $number++) {
+            $members[] = $generator->create_and_enrol($course, 'student');
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => end($members)->id]);
+        }
+        return [$group, $members];
+    }
+
+    public function test_a_tutor_limited_to_some_groups_gets_the_check_of_their_groups_alone(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+        set_config('matchingcheck', 1, 'mod_peerreviewstudio');
+        $generator = $this->getDataGenerator();
+        $plugingenerator = $generator->get_plugin_generator('mod_peerreviewstudio');
+        $course = $generator->create_course();
+        $instance = $plugingenerator->create_instance([
+            'course' => $course->id,
+            'groupmode' => SEPARATEGROUPS,
+            'reviewsreceivedtarget' => 2,
+            'reviewcountrequired' => 2,
+        ]);
+        // Three learners in one group, two in another and one in none.
+        [$alpha, $alphalearners] = $this->group_with_learners($course, 'Alpha team', 3);
+        [$beta, $betalearners] = $this->group_with_learners($course, 'Beta team', 2);
+        $generator->create_and_enrol($course, 'student');
+        // A non-editing teacher cannot see every group in separate groups mode.
+        $alphatutor = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $alpha->id, 'userid' => $alphatutor->id]);
+        $betatutor = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $beta->id, 'userid' => $betatutor->id]);
+        $bothtutor = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $alpha->id, 'userid' => $bothtutor->id]);
+        $generator->create_group_member(['groupid' => $beta->id, 'userid' => $bothtutor->id]);
+        $editor = $generator->create_and_enrol($course, 'editingteacher');
+
+        // Whoever sees every group gets the whole activity, as before: the small group and the learner alone fall short.
+        $whole = $this->dashboard_check($course, $instance, $editor);
+        $this->assertArrayNotHasKey('owngroups', $whole);
+        $this->assertSame(6, $whole['enrolled']['participants']);
+        $this->assertSame(['shortofreviewers'], array_column($whole['enrolled']['problems'], 'key'));
+        $this->assertEquals(3, $whole['enrolled']['problems'][0]['a']->learners);
+
+        // The tutor of the first group gets its three learners and nothing of the rest.
+        $own = $this->dashboard_check($course, $instance, $alphatutor);
+        $this->assertSame(['Alpha team'], $own['owngroups']);
+        $this->assertSame(3, $own['enrolled']['participants']);
+        $this->assertTrue($own['enrolled']['viable']);
+        $this->assertSame([], $own['enrolled']['problems']);
+        $this->assertNull($own['submitted']);
+
+        // The tutor of the second group gets its two learners, who are too few.
+        $other = $this->dashboard_check($course, $instance, $betatutor);
+        $this->assertSame(['Beta team'], $other['owngroups']);
+        $this->assertSame(2, $other['enrolled']['participants']);
+        $this->assertSame(['toofew'], array_column($other['enrolled']['problems'], 'key'));
+        $this->assertEquals(2, $other['enrolled']['problems'][0]['a']->learners);
+
+        // A tutor of both groups gets both, and still not the learner in no group.
+        $both = $this->dashboard_check($course, $instance, $bothtutor);
+        $this->assertEqualsCanonicalizing(['Alpha team', 'Beta team'], $both['owngroups']);
+        $this->assertSame(5, $both['enrolled']['participants']);
+        $this->assertEquals(2, $both['enrolled']['problems'][0]['a']->learners);
+
+        // Submissions are counted the same way: one of the first group and the two of the second.
+        $plugingenerator->create_submission($instance, $alphalearners[0]->id);
+        $plugingenerator->create_submission($instance, $betalearners[0]->id);
+        $plugingenerator->create_submission($instance, $betalearners[1]->id);
+        $this->assertSame(3, $this->dashboard_check($course, $instance, $editor)['submitted']['participants']);
+        $own = $this->dashboard_check($course, $instance, $alphatutor);
+        $this->assertSame(1, $own['submitted']['participants']);
+        $this->assertEquals(1, $own['submitted']['problems'][0]['a']->learners);
+
+        // The card says first that it is about the tutor's groups, and names no other group.
+        $PAGE->set_url('/mod/peerreviewstudio/view.php', ['id' => $instance->cmid]);
+        $renderer = $PAGE->get_renderer('mod_peerreviewstudio');
+        $html = $renderer->matching_check($own);
+        $note = get_string('matchingcheck_owngroups', 'mod_peerreviewstudio', 'Alpha team');
+        $this->assertStringContainsString($note, $html);
+        $this->assertLessThan(strpos($html, get_string('matchingcheck_viable', 'mod_peerreviewstudio')), strpos($html, $note));
+        $counted = (object)['learners' => 3, 'target' => 2, 'required' => 2];
+        $this->assertStringContainsString(get_string('matchingcheck_enrolled_owngroups', 'mod_peerreviewstudio', $counted), $html);
+        $this->assertStringContainsString(
+            get_string('matchingcheck_submitted_owngroups', 'mod_peerreviewstudio', (object)['learners' => 1]),
+            $html
+        );
+        $this->assertStringNotContainsString('Beta team', $html);
+        $this->assertStringNotContainsString(get_string('matchingcheck_enrolled', 'mod_peerreviewstudio', $counted), $html);
+
+        // The card of the whole activity has no such note.
+        $html = $renderer->matching_check($this->dashboard_check($course, $instance, $editor));
+        $this->assertStringNotContainsString('Alpha team', $html);
+        $this->assertStringContainsString(
+            get_string('matchingcheck_enrolled', 'mod_peerreviewstudio', (object)['learners' => 6, 'target' => 2, 'required' => 2]),
+            $html
+        );
+    }
+
+    public function test_a_group_the_tutor_cannot_see_adds_no_reviewers_to_the_check_of_their_groups(): void {
+        $this->resetAfterTest();
+        set_config('matchingcheck', 1, 'mod_peerreviewstudio');
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $instance = $generator->get_plugin_generator('mod_peerreviewstudio')->create_instance([
+            'course' => $course->id,
+            'groupmode' => SEPARATEGROUPS,
+            'reviewsreceivedtarget' => 2,
+            'reviewcountrequired' => 2,
+        ]);
+        [$alpha, $alphalearners] = $this->group_with_learners($course, 'Alpha team', 2);
+        [$gamma, $gammalearners] = $this->group_with_learners($course, 'Gamma team', 2);
+        // One learner of each also meets in a third group, with two more learners.
+        [$beta] = $this->group_with_learners($course, 'Beta team', 2);
+        $generator->create_group_member(['groupid' => $beta->id, 'userid' => $alphalearners[0]->id]);
+        $generator->create_group_member(['groupid' => $beta->id, 'userid' => $gammalearners[0]->id]);
+        $tutor = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $alpha->id, 'userid' => $tutor->id]);
+        $generator->create_group_member(['groupid' => $gamma->id, 'userid' => $tutor->id]);
+        $editor = $generator->create_and_enrol($course, 'editingteacher');
+
+        // In the whole activity the two learners of the third group have enough classmates there.
+        $whole = $this->dashboard_check($course, $instance, $editor);
+        $this->assertSame(6, $whole['enrolled']['participants']);
+        $this->assertEquals(2, $whole['enrolled']['problems'][0]['a']->learners);
+
+        // The tutor's check counts four learners with one classmate each: the third group is not in it.
+        $own = $this->dashboard_check($course, $instance, $tutor);
+        $this->assertEqualsCanonicalizing(['Alpha team', 'Gamma team'], $own['owngroups']);
+        $this->assertSame(4, $own['enrolled']['participants']);
+        $this->assertSame(['shortofreviewers'], array_column($own['enrolled']['problems'], 'key'));
+        $this->assertEquals(4, $own['enrolled']['problems'][0]['a']->learners);
+        $this->assertEquals(1, $own['enrolled']['problems'][0]['a']->fewest);
+    }
+
+    public function test_a_tutor_limited_to_some_groups_gets_no_check_without_a_group_or_across_groups(): void {
         $this->resetAfterTest();
         set_config('matchingcheck', 1, 'mod_peerreviewstudio');
         $generator = $this->getDataGenerator();
         $plugingenerator = $generator->get_plugin_generator('mod_peerreviewstudio');
         $course = $generator->create_course();
         $separate = $plugingenerator->create_instance(['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $across = $plugingenerator->create_instance([
+            'course' => $course->id,
+            'groupmode' => SEPARATEGROUPS,
+            'reviewpoolmode' => 'differentgroup',
+        ]);
         $visible = $plugingenerator->create_instance(['course' => $course->id, 'groupmode' => VISIBLEGROUPS]);
+        [$alpha] = $this->group_with_learners($course, 'Alpha team', 3);
+        $this->group_with_learners($course, 'Beta team', 3);
         $tutor = $generator->create_and_enrol($course, 'teacher');
         $editor = $generator->create_and_enrol($course, 'editingteacher');
-        $check = static function (\stdClass $instance) use ($course, $plugingenerator): ?array {
-            $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
-            return matching_check::for_dashboard(
-                $plugingenerator->get_activity($instance),
-                $cm,
-                \context_module::instance($cm->id)
-            );
-        };
 
-        // A non-editing teacher cannot see every group in separate groups mode.
-        $this->setUser($tutor);
-        $this->assertNull($check($separate));
-        $this->assertIsArray($check($visible));
+        // In no group the tutor sees no learner, and gets no check.
+        $this->assertNull($this->dashboard_check($course, $separate, $tutor));
 
-        // Whoever sees all the groups gets the card.
-        $this->setUser($editor);
-        $this->assertIsArray($check($separate));
+        $generator->create_group_member(['groupid' => $alpha->id, 'userid' => $tutor->id]);
+        $this->assertSame(3, $this->dashboard_check($course, $separate, $tutor)['enrolled']['participants']);
+        // With reviewers from a different group the answer depends on groups the tutor cannot see.
+        $this->assertNull($this->dashboard_check($course, $across, $tutor));
+        // Visible groups hide nothing: the whole activity.
+        $whole = $this->dashboard_check($course, $visible, $tutor);
+        $this->assertArrayNotHasKey('owngroups', $whole);
+        $this->assertSame(6, $whole['enrolled']['participants']);
+
+        // Whoever sees all the groups gets the whole activity in every case.
+        foreach ([$separate, $across, $visible] as $instance) {
+            $whole = $this->dashboard_check($course, $instance, $editor);
+            $this->assertArrayNotHasKey('owngroups', $whole);
+            $this->assertSame(6, $whole['enrolled']['participants']);
+        }
     }
 
     public function test_an_activity_is_checked_with_its_learners_its_settings_and_its_groups(): void {

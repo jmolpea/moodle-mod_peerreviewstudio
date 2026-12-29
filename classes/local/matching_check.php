@@ -46,37 +46,58 @@ class matching_check {
     /**
      * The check as the tutor dashboard shows it to the current user.
      *
-     * Null while the site setting is off, and for a tutor who cannot see
-     * every group of an activity in separate groups mode.
+     * Null while the site setting is off. Whoever sees every group gets the
+     * check of the whole activity. In separate groups mode a tutor who only
+     * sees their own groups gets the check of those groups alone, with their
+     * names for the note that says so; nothing about the other groups goes
+     * into it. That tutor gets null when they are in no group, and when the
+     * reviewers must come from a different group: the answer then depends
+     * on groups the tutor cannot see.
      *
      * @param \stdClass $activity Activity record.
      * @param \stdClass|\cm_info $cm Course module.
      * @param \context_module $context Module context.
-     * @return array|null As returned by {@see self::for_activity()}.
+     * @return array|null As returned by {@see self::for_activity()}, with the names of the tutor's groups,
+     *         ready to print, in 'owngroups' when the check is limited to them.
      */
     public static function for_dashboard(\stdClass $activity, $cm, \context_module $context): ?array {
         if (!self::is_enabled()) {
             return null;
         }
-        // The figures count every learner of the activity. In separate
-        // groups mode a tutor who may only see some groups is shown nothing
-        // about the others, so they do not get the card.
-        if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $context)) {
+        if (groups_get_activity_groupmode($cm) != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context)) {
+            return self::for_activity($activity, $cm, $context);
+        }
+        if ((string)($activity->reviewpoolmode ?? 'any') === 'differentgroup') {
             return null;
         }
-        return self::for_activity($activity, $cm, $context);
+        $groups = groups_get_activity_allowed_groups($cm);
+        if (!$groups) {
+            return null;
+        }
+        $check = self::for_activity($activity, $cm, $context, array_map('intval', array_keys($groups)));
+        $check['owngroups'] = array_values(array_map(
+            static fn(\stdClass $group): string => format_string($group->name, true, ['context' => $context]),
+            $groups
+        ));
+        return $check;
     }
 
     /**
      * Run the check for one activity, with the enrolled learners and with those who have submitted.
      *
+     * With a list of groups the check is run as if only those groups
+     * existed: learners outside them are not counted, not even as possible
+     * reviewers, and a learner who is also in another group is counted as a
+     * member of the listed ones alone.
+     *
      * @param \stdClass $activity Activity record.
      * @param \stdClass|\cm_info $cm Course module.
      * @param \context_module $context Module context.
+     * @param int[]|null $onlygroups Ids of the only groups to count; null for the whole activity.
      * @return array{enrolled: array, submitted: array|null} Each as returned by {@see self::check()};
      *         'submitted' is null while nobody has submitted.
      */
-    public static function for_activity(\stdClass $activity, $cm, \context_module $context): array {
+    public static function for_activity(\stdClass $activity, $cm, \context_module $context, ?array $onlygroups = null): array {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
 
@@ -96,8 +117,16 @@ class matching_check {
         $poolmode = (string)($activity->reviewpoolmode ?? 'any');
         $separategroups = $poolmode === 'any' && groups_get_activity_groupmode($cm) == SEPARATEGROUPS;
         $memberships = [];
-        if ($poolmode !== 'any' || $separategroups) {
+        if ($poolmode !== 'any' || $separategroups || $onlygroups !== null) {
             $memberships = \peerreviewstudio_get_group_memberships((int)$activity->course, (int)$cm->groupingid);
+        }
+        if ($onlygroups !== null) {
+            $memberships = array_filter(array_map(
+                static fn(array $groups): array => array_values(array_intersect($groups, $onlygroups)),
+                $memberships
+            ));
+            $enrolled = array_values(array_intersect($enrolled, array_keys($memberships)));
+            $submitted = array_values(array_intersect($submitted, array_keys($memberships)));
         }
         $rules = [
             'target' => max(1, (int)$activity->reviewsreceivedtarget),
