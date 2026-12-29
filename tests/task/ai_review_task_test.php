@@ -1393,4 +1393,78 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
         $this->assertCount(1, peerreviewstudio_get_tutor_incident_rows($this->plugingenerator->get_activity($activity)));
     }
+
+    public function test_the_fallback_leaves_alone_a_submission_the_teacher_already_graded(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, $activity, , $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $escalated = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+        $DB->delete_records('task_adhoc');
+        peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 55.0);
+        $before = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        // The teacher's grade has its own notice; what matters here is what the task sends.
+        $this->sink->clear();
+        $this->ai->answer_with(90.0);
+
+        // Neither the task of the first day nor a daily retry touches it.
+        $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id, 'escalated' => $escalated]);
+        $this->run_task(
+            new ai_fallback_review_task(),
+            ['submissionid' => $suba->id, 'dailyattempt' => 1, 'escalated' => $escalated]
+        );
+
+        $this->assertSame([], $this->ai->requests);
+        $this->assertSame([], $this->sink->get_messages());
+        $this->assertEquals($before, $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]));
+        $this->assertSame([], $this->queued_fallback_tasks());
+    }
+
+    /**
+     * What the AI answers while the teacher sets the grade.
+     *
+     * @return array[]
+     */
+    public static function answer_while_the_teacher_grades_provider(): array {
+        return [
+            'a grade' => [90.0],
+            'a failure, on the run that gives up' => [null],
+        ];
+    }
+
+    /**
+     * A fallback answer that comes back after the teacher graded is not stored, released or retried.
+     *
+     * @dataProvider answer_while_the_teacher_grades_provider
+     * @param float|null $answer Grade the AI answers with; null when the provider fails.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('answer_while_the_teacher_grades_provider')]
+    public function test_a_fallback_answer_that_arrives_after_the_teacher_graded_is_discarded(?float $answer): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, $activity, , $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with($answer);
+        $this->ai->whilewaiting = function () use ($activity, $suba): void {
+            peerreviewstudio_set_teacher_grade_override($activity, (int)$suba->id, 55.0);
+            $this->sink->clear();
+        };
+
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id]);
+
+        $this->assertCount(1, $this->ai->requests);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertNull($submission->aigrade);
+        $this->assertSame('', (string)$submission->aifeedback);
+        $this->assertEqualsWithDelta(55.0, (float)$submission->finalgrade, 0.0001);
+        $this->assertNotSame('closed', $submission->status);
+        // The learner is not told a second time, the tutors are not told, and no retry is left behind.
+        $this->assertSame([], $this->sink->get_messages());
+        $this->assertSame([], $this->queued_fallback_tasks());
+    }
 }

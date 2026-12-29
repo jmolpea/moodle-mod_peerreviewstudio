@@ -104,6 +104,11 @@ class ai_fallback_review_task extends ai_review_task {
         if (isset($data->escalated) && (int)$data->escalated !== (int)$submission->timeescalated) {
             return;
         }
+        // A teacher who set the grade meanwhile has settled the submission:
+        // nothing is sent to the AI and the learner is not told again.
+        if ($submission->teachergradeoverride !== null) {
+            return;
+        }
         $dailyattempt = max(0, (int)($data->dailyattempt ?? 0));
         $activity = $DB->get_record('peerreviewstudio', ['id' => $submission->peerreviewstudioid]);
         if (!$activity) {
@@ -161,6 +166,12 @@ class ai_fallback_review_task extends ai_review_task {
             $current = $DB->get_record('peerreviewstudio_submissions', ['id' => $submission->id]);
             if (!$current || (int)$current->userid !== $authorid) {
                 mtrace('Submission ' . $submission->id . ' no longer belongs to its author; the AI answer was discarded.');
+                return;
+            }
+            // Or a teacher set the grade while the AI was reading: that grade
+            // stands, and the AI answer is not stored, released or retried.
+            if ($current->teachergradeoverride !== null) {
+                mtrace('A teacher graded submission ' . $submission->id . ' meanwhile; the AI answer was discarded.');
                 return;
             }
             if ($result === null) {
