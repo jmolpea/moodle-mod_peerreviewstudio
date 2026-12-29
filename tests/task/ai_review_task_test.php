@@ -1211,4 +1211,135 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertCount(1, $this->sink->get_messages());
         $this->assertSame([], $this->queued_fallback_tasks());
     }
+
+    /**
+     * A submission whose AI grading was abandoned an hour ago, and a review of it handed in before or after that.
+     *
+     * @param bool $reviewisnew Whether the review arrived after the grading was abandoned.
+     * @return array [submission, review]
+     */
+    protected function abandoned_grading(bool $reviewisnew): array {
+        global $DB;
+
+        [, , , $suba, $review] = $this->reviewed_submission();
+        $abandoned = time() - HOURSECS;
+        $DB->set_field('peerreviewstudio_submissions', 'aitimegraded', $abandoned, ['id' => $suba->id]);
+        $DB->set_field(
+            'peerreviewstudio_reviews',
+            'timesubmitted',
+            $reviewisnew ? $abandoned + 60 : $abandoned - 60,
+            ['id' => $review->id]
+        );
+        return [$suba, $review];
+    }
+
+    public function test_an_abandoned_grading_stays_abandoned_while_the_site_setting_is_off(): void {
+        global $DB;
+
+        $this->assertEmpty(get_config('mod_peerreviewstudio', 'airesumeabandoned'));
+        [$suba, $review] = $this->abandoned_grading(true);
+        $this->ai->answer_with(60.0);
+
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        // Only the review was assessed: the grading of the submission is not asked again.
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertEqualsWithDelta(
+            60.0,
+            (float)$DB->get_field('peerreviewstudio_reviews', 'aireviewergrade', ['id' => $review->id]),
+            0.0001
+        );
+    }
+
+    public function test_a_new_review_resumes_an_abandoned_grading_when_the_site_allows_it(): void {
+        global $DB;
+
+        set_config('airesumeabandoned', 1, 'mod_peerreviewstudio');
+        [$suba, $review] = $this->abandoned_grading(true);
+        $this->ai->answer_with(60.0);
+
+        $eventsink = $this->redirectEvents();
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+        $graded = $this->ai_events($eventsink, \mod_peerreviewstudio\event\ai_submission_graded::class);
+        $eventsink->close();
+
+        $this->assertCount(2, $this->ai->requests);
+        $this->assertCount(1, $graded);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertEqualsWithDelta(60.0, (float)$submission->aigrade, 0.0001);
+        // The AI part is back in the grade: peers 100 and AI 60, half each.
+        $this->assertEqualsWithDelta(80.0, (float)$submission->submissiongrade, 0.0001);
+    }
+
+    public function test_the_review_that_was_there_when_the_grading_was_abandoned_does_not_resume_it(): void {
+        global $DB;
+
+        set_config('airesumeabandoned', 1, 'mod_peerreviewstudio');
+        [$suba, $review] = $this->abandoned_grading(false);
+        $this->ai->answer_with(60.0);
+
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
+
+    public function test_a_resumed_grading_that_fails_again_is_abandoned_again(): void {
+        global $DB;
+
+        set_config('airesumeabandoned', 1, 'mod_peerreviewstudio');
+        [$suba, $review] = $this->abandoned_grading(true);
+        $this->ai->answer_with(null);
+
+        // It is retried shortly, like any failed evaluation...
+        try {
+            $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+            $this->fail('The task must fail while the provider fails.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aireviewfailed', $e->errorcode);
+        }
+        // ... and abandoned again, from now.
+        $task = new ai_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['reviewid' => $review->id]);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertNull($submission->aigrade);
+        $this->assertEqualsWithDelta(time(), (int)$submission->aitimegraded, 5);
+
+        // The same review does not ask a third time: only a later one would.
+        $asked = count($this->ai->requests);
+        $this->ai->answer_with(60.0);
+        $DB->set_field('peerreviewstudio_reviews', 'aitimegraded', 0, ['id' => $review->id]);
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+        $this->assertCount($asked + 1, $this->ai->requests);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
+
+    public function test_a_resumed_grading_sends_nothing_while_the_author_has_not_accepted_the_ai_policy(): void {
+        global $DB;
+
+        set_config('airesumeabandoned', 1, 'mod_peerreviewstudio');
+        $instance = $this->plugingenerator->create_instance(
+            ['course' => $this->course->id, 'aireviewenabled' => 1, 'aigradeweight' => 50]
+        );
+        $a = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $b = $this->create_student();
+        $suba = $this->plugingenerator->create_submission($instance, $a->id, 'The moon pulls the sea');
+        $this->plugingenerator->create_submission($instance, $b->id);
+        $review = $this->plugingenerator->create_review(
+            $instance,
+            $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id),
+            3
+        );
+        $DB->set_field('peerreviewstudio_submissions', 'aitimegraded', time() - HOURSECS, ['id' => $suba->id]);
+        $this->ai->answer_with(60.0);
+
+        $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+
+        // Only the reviewer, who accepted the policy, had anything sent.
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertEquals($b->id, $this->ai->requests[0]->userid);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
 }

@@ -88,8 +88,10 @@ class ai_review_task extends \core\task\adhoc_task {
 
         // 1. AI grade for the submission itself (stored as 0-100). Only work
         // the AI could read in full is graded, and only once its author has
-        // accepted the site AI policy.
-        if ($submission->aigrade === null && (int)$submission->aitimegraded === 0 && $authorid > 0) {
+        // accepted the site AI policy. It is asked once, unless the site lets
+        // a later review resume an evaluation that was abandoned.
+        $pending = (int)$submission->aitimegraded === 0 || $this->resumes_abandoned_grading($submission, $review);
+        if ($submission->aigrade === null && $pending && $authorid > 0) {
             if (!$authoragreed) {
                 mtrace('The author of submission ' . $submission->id . ' has not accepted the AI policy; it is not graded by AI.');
             } else if (!$work['readable']) {
@@ -195,6 +197,29 @@ class ai_review_task extends \core\task\adhoc_task {
         foreach ($failed as $table => $recordid) {
             $DB->set_field($table, 'aitimegraded', $now, ['id' => $recordid]);
         }
+    }
+
+    /**
+     * Whether this review reopens an AI grading of the submission that was abandoned.
+     *
+     * An abandoned grading has a time and no grade. With the site setting on
+     * (it is off by default), a review handed in after that moment asks for
+     * the grade again: the provider may be back. The review that was being
+     * evaluated when the grading was abandoned does not reopen it, so a
+     * provider that keeps failing is asked once more per later review and
+     * no more than that.
+     *
+     * @param \stdClass $submission Submission record.
+     * @param \stdClass $review Review this task was queued for.
+     * @return bool
+     */
+    protected function resumes_abandoned_grading(\stdClass $submission, \stdClass $review): bool {
+        if (!get_config('mod_peerreviewstudio', 'airesumeabandoned')) {
+            return false;
+        }
+        return $submission->aigrade === null
+            && (int)$submission->aitimegraded > 0
+            && (int)$review->timesubmitted > (int)$submission->aitimegraded;
     }
 
     /**

@@ -132,4 +132,10 @@ if ($ADMIN->fulltree) {
         get_string('setting_matchingcheck_desc', 'mod_peerreviewstudio'),
         0
     ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_peerreviewstudio/airesumeabandoned',
+        get_string('setting_airesumeabandoned', 'mod_peerreviewstudio'),
+        get_string('setting_airesumeabandoned_desc', 'mod_peerreviewstudio'),
+        0
+    ));
 }
