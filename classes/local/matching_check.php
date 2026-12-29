@@ -108,6 +108,8 @@ class matching_check {
      * - shortofreviewers: the group rule leaves some learners with fewer possible reviewers than needed.
      * - reciprocal: with reciprocal reviews avoided, a learner needs more possible partners, because
      *   nobody who reviews them can be reviewed by them.
+     * - reciprocalpairs: with reciprocal reviews avoided, two learners are matched once at most, and a set
+     *   of learners who can only review each other needs more reviews than it has pairs.
      * - requiredabovetarget: learners must complete more reviews than the matching hands out on average.
      *
      * @param int[] $userids Learners who take part.
@@ -154,6 +156,21 @@ class matching_check {
                         'target' => $target,
                         'needed' => $needed,
                     ]];
+                }
+                // Each learner may have partners enough and the whole still
+                // not add up: a pair of learners gives one review at most, so
+                // learners who can only review each other need as many pairs
+                // as reviews. With one open pool that is the rule above.
+                $tight = [];
+                foreach ($poolmode === 'any' ? [] : self::closed_sets($userids, $memberships, $poolmode) as $set) {
+                    $pairs = intdiv(array_sum(array_intersect_key($partners, array_flip($set))), 2);
+                    $settled = array_filter($set, static fn(int $userid): bool => $partners[$userid] < $needed);
+                    if (count($set) * $target > $pairs && count($settled) < count($set)) {
+                        $tight[] = ['learners' => count($set), 'reviews' => count($set) * $target, 'pairs' => $pairs];
+                    }
+                }
+                if ($tight) {
+                    $problems[] = ['key' => 'reciprocalpairs', 'a' => (object)(['groups' => count($tight)] + $tight[0])];
                 }
             }
         }
@@ -204,12 +221,16 @@ class matching_check {
         $partners = [];
         foreach ($userids as $userid) {
             $groups = $memberships[$userid] ?? [];
-            $sharing = [];
-            foreach ($groups as $groupid) {
-                $sharing += $members[(int)$groupid];
-            }
             // Everybody who shares a group with this learner, without the learner.
-            $shared = max(0, count($sharing) - 1);
+            if (count($groups) === 1) {
+                $shared = count($members[(int)reset($groups)]) - 1;
+            } else {
+                $sharing = [];
+                foreach ($groups as $groupid) {
+                    $sharing += $members[(int)$groupid];
+                }
+                $shared = max(0, count($sharing) - 1);
+            }
             if ($poolmode === 'samegroup') {
                 $partners[$userid] = $shared;
             } else if ($poolmode === 'differentgroup') {
@@ -221,5 +242,60 @@ class matching_check {
         }
 
         return $partners;
+    }
+
+    /**
+     * The sets of learners who can only be matched among themselves under the group rule.
+     *
+     * With "same group" (and in separate groups mode) learners joined by a
+     * chain of shared groups form one set, and those in no group form
+     * another in separate groups mode. With "different group" everybody
+     * is one set. Learners who can be matched with nobody are left out.
+     *
+     * @param int[] $userids Learners who take part.
+     * @param array $memberships User id => list of group ids.
+     * @param string $poolmode samegroup, differentgroup or samebucket.
+     * @return int[][] Lists of user ids.
+     */
+    protected static function closed_sets(array $userids, array $memberships, string $poolmode): array {
+        if ($poolmode === 'differentgroup') {
+            return [$userids];
+        }
+        // Groups that share a learner end in the same set.
+        $parent = [];
+        $find = static function (int $groupid) use (&$parent): int {
+            while ($parent[$groupid] !== $groupid) {
+                $parent[$groupid] = $parent[$parent[$groupid]];
+                $groupid = $parent[$groupid];
+            }
+            return $groupid;
+        };
+        $ungrouped = [];
+        foreach ($userids as $userid) {
+            $groups = array_map('intval', $memberships[$userid] ?? []);
+            if (!$groups) {
+                $ungrouped[] = $userid;
+                continue;
+            }
+            foreach ($groups as $groupid) {
+                $parent[$groupid] ??= $groupid;
+            }
+            $first = $find(reset($groups));
+            foreach ($groups as $groupid) {
+                $parent[$find($groupid)] = $first;
+            }
+        }
+        $sets = [];
+        foreach ($userids as $userid) {
+            $groups = $memberships[$userid] ?? [];
+            if ($groups) {
+                $sets[$find((int)reset($groups))][] = $userid;
+            }
+        }
+        // In separate groups mode learners in no group review each other.
+        if ($poolmode === 'samebucket' && $ungrouped) {
+            $sets[] = $ungrouped;
+        }
+        return array_values(array_filter($sets, static fn(array $set): bool => count($set) > 1));
     }
 }

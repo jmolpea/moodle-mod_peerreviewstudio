@@ -99,6 +99,43 @@ final class matching_check_test extends \advanced_testcase {
                 ['poolmode' => 'samegroup', 'avoidreciprocal' => true] + $any,
                 ['reciprocal'],
             ],
+            // Each learner has three partners, enough for two reviewers and one review to give, but
+            // a group of four has six pairs and needs eight reviews.
+            'same group and reciprocal avoided, enough partners each and too few pairs' => [
+                [1, 2, 3, 4, 5, 6, 7, 8],
+                [1 => [10], 2 => [10], 3 => [10], 4 => [10], 5 => [20], 6 => [20], 7 => [20], 8 => [20]],
+                ['poolmode' => 'samegroup', 'avoidreciprocal' => true, 'required' => 1] + $any,
+                ['reciprocalpairs'],
+            ],
+            // A group of five has ten pairs for its ten reviews.
+            'same group and reciprocal avoided, just enough pairs' => [
+                [1, 2, 3, 4, 5],
+                [1 => [10], 2 => [10], 3 => [10], 4 => [10], 5 => [10]],
+                ['poolmode' => 'samegroup', 'avoidreciprocal' => true, 'required' => 1] + $any,
+                [],
+            ],
+            // Two groups joined by a learner who is in both are one set: seven learners, fourteen
+            // reviews, and twelve pairs that share a group.
+            'same group and reciprocal avoided, groups joined by a shared learner' => [
+                [1, 2, 3, 4, 5, 6, 7],
+                [1 => [10], 2 => [10], 3 => [10], 4 => [10, 20], 5 => [20], 6 => [20], 7 => [20]],
+                ['poolmode' => 'samegroup', 'avoidreciprocal' => true, 'required' => 1] + $any,
+                ['reciprocalpairs'],
+            ],
+            // Three against three: nine pairs between the groups for twelve reviews.
+            'different group and reciprocal avoided, too few pairs between the groups' => [
+                [1, 2, 3, 4, 5, 6],
+                [1 => [10], 2 => [10], 3 => [10], 4 => [20], 5 => [20], 6 => [20]],
+                ['poolmode' => 'differentgroup', 'avoidreciprocal' => true, 'required' => 1] + $any,
+                ['reciprocalpairs'],
+            ],
+            // Separate groups: the four learners in no group only review each other.
+            'separate groups and reciprocal avoided, too few pairs among those in no group' => [
+                [1, 2, 3, 4, 5, 6, 7, 8, 9],
+                [1 => [10], 2 => [10], 3 => [10], 4 => [10], 5 => [10]],
+                ['poolmode' => 'samebucket', 'avoidreciprocal' => true, 'required' => 1] + $any,
+                ['reciprocalpairs'],
+            ],
             'several problems at once' => [
                 [1, 2],
                 [],
@@ -150,6 +187,18 @@ final class matching_check_test extends \advanced_testcase {
             $result['problems']
         );
         $this->assertTrue($result['grouprule']);
+
+        // Two groups of four that cannot give their eight reviews with six pairs each.
+        $result = matching_check::check(
+            [1, 2, 3, 4, 5, 6, 7, 8],
+            [1 => [10], 2 => [10], 3 => [10], 4 => [10], 5 => [20], 6 => [20], 7 => [20], 8 => [20]],
+            ['target' => 2, 'required' => 1, 'poolmode' => 'samegroup', 'avoidreciprocal' => true]
+        );
+        $this->assertEquals(
+            [['key' => 'reciprocalpairs', 'a' => (object)['groups' => 2, 'learners' => 4, 'reviews' => 8, 'pairs' => 6]]],
+            $result['problems']
+        );
+        $this->assertFalse($result['viable']);
     }
 
     public function test_the_dashboard_gets_nothing_while_the_site_setting_is_off(): void {
