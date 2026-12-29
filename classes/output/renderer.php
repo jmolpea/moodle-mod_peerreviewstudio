@@ -652,6 +652,50 @@ class renderer extends \plugin_renderer_base {
     }
 
     /**
+     * Render the result of the matching check (optional, see the site settings).
+     *
+     * @param array $check Result of \mod_peerreviewstudio\local\matching_check::for_activity().
+     * @return string
+     */
+    public function matching_check(array $check): string {
+        $out = $this->card_start($this->str('matchingcheck_heading'));
+        $out .= $this->matching_check_result($check['enrolled'], 'matchingcheck_enrolled');
+        if ($check['submitted'] !== null) {
+            $out .= $this->matching_check_result($check['submitted'], 'matchingcheck_submitted');
+        }
+        $out .= html_writer::tag('p', $this->str('matchingcheck_limits'), ['class' => 'peerreviewstudio-muted']);
+        return $out . $this->card_end();
+    }
+
+    /**
+     * Render the matching check for one set of learners.
+     *
+     * @param array $result Result of \mod_peerreviewstudio\local\matching_check::check().
+     * @param string $introkey String that says which learners were counted.
+     * @return string
+     */
+    protected function matching_check_result(array $result, string $introkey): string {
+        $verdict = $result['viable']
+            ? $this->chip($this->str('matchingcheck_viable'), 'success')
+            : $this->chip($this->str('matchingcheck_notviable'), 'alert');
+        $out = html_writer::tag('p', $verdict . ' ' . $this->str($introkey, (object)[
+            'learners' => $result['participants'],
+            'target' => $result['target'],
+            'required' => $result['required'],
+        ]));
+        if ($result['problems']) {
+            $items = '';
+            foreach ($result['problems'] as $problem) {
+                $items .= html_writer::tag('li', $this->str('matchingcheck_problem_' . $problem['key'], $problem['a']));
+            }
+            $out .= html_writer::tag('ul', $items, ['class' => 'peerreviewstudio-checklist']);
+        } else if ($result['grouprule']) {
+            $out .= html_writer::tag('p', $this->str('matchingcheck_grouprule'), ['class' => 'peerreviewstudio-muted']);
+        }
+        return $out;
+    }
+
+    /**
      * Render the participant name cell, linking to the submission detail page.
      *
      * @param \cm_info $cm Course module.

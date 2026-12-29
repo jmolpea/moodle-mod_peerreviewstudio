@@ -31,6 +31,7 @@ require_once(__DIR__ . '/lib.php');
 use mod_peerreviewstudio\local\ai\client;
 use mod_peerreviewstudio\local\form\review_form;
 use mod_peerreviewstudio\local\form\submission_form;
+use mod_peerreviewstudio\local\matching_check;
 use mod_peerreviewstudio\local\service\dashboard_service;
 
 $id = optional_param('id', 0, PARAM_INT);
@@ -265,6 +266,12 @@ if ($canviewreport) {
         $statusfilter = '';
     }
     $search = trim(optional_param('search', '', PARAM_TEXT));
+
+    // Optional (site setting, off by default): whether the matching can work out.
+    $matchingcheck = matching_check::for_dashboard($activity, $cm, $context);
+    if ($matchingcheck !== null) {
+        echo $renderer->matching_check($matchingcheck);
+    }
 
     $dashboard = dashboard_service::tutor_dashboard(
         $activity,

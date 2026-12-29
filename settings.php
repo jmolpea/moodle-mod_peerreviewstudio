@@ -18,9 +18,10 @@
  * Admin settings for mod_peerreviewstudio.
  *
  * AI review uses the site's AI providers: the page says whether AI review is
- * available and links to the places where it is set up and tested. The only
- * setting decides whether teachers may let the AI see the reviewed work when
- * it assesses a peer review.
+ * available and links to the places where it is set up and tested. The AI
+ * settings decide whether teachers may let the AI see the reviewed work when
+ * it assesses a peer review, and how many days the AI fallback tries again
+ * by itself. The optional functions at the end are all off by default.
  *
  * @package     mod_peerreviewstudio
  * @copyright   2026 Julio Molpeceres
@@ -117,5 +118,18 @@ if ($ADMIN->fulltree) {
         get_string('setting_aifallbackdailyretries_desc', 'mod_peerreviewstudio'),
         \mod_peerreviewstudio\task\ai_fallback_review_task::DEFAULT_DAILY_RETRIES,
         $retrydays
+    ));
+
+    // Optional functions: each one is off until the administrator turns it on.
+    $settings->add(new admin_setting_heading(
+        'mod_peerreviewstudio/optionalheading',
+        get_string('setting_optionalheading', 'mod_peerreviewstudio'),
+        get_string('setting_optionalheading_desc', 'mod_peerreviewstudio')
+    ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_peerreviewstudio/matchingcheck',
+        get_string('setting_matchingcheck', 'mod_peerreviewstudio'),
+        get_string('setting_matchingcheck_desc', 'mod_peerreviewstudio'),
+        0
     ));
 }
