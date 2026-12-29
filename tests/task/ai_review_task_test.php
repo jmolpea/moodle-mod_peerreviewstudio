@@ -1394,6 +1394,46 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertCount(1, peerreviewstudio_get_tutor_incident_rows($this->plugingenerator->get_activity($activity)));
     }
 
+    /**
+     * The task of the first day tells the tutors too, and once: no daily retry is left to tell them again.
+     *
+     * @dataProvider fallback_no_longer_usable_provider
+     * @param string $what What changed since the escalation.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('fallback_no_longer_usable_provider')]
+    public function test_the_first_day_task_tells_the_tutors_once_when_the_fallback_is_no_longer_usable(string $what): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, $activity, , $suba] = $this->escalated_submission();
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        // The task as the escalation queued it, on one of its short retries of the first day.
+        $queued = $this->queued_fallback_tasks();
+        $this->assertCount(1, $queued);
+        $data = (array)$queued[0]->get_custom_data();
+        $this->assertArrayNotHasKey('dailyattempt', $data);
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with(70.0);
+        if ($what === 'provider') {
+            $this->ai->available = false;
+        } else {
+            $DB->set_field('peerreviewstudio', $what, 0, ['id' => $activity->id]);
+        }
+
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(120);
+        $this->run_task($task, $data);
+
+        $this->assertSame([], $this->ai->requests);
+        $messages = $this->sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame('tutorescalation', reset($messages)->eventtype);
+        $this->assertEquals($teacher->id, reset($messages)->useridto);
+        // It ends there: no daily retry is queued that would tell them a second time.
+        $this->assertSame([], $this->queued_fallback_tasks());
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
+
     public function test_the_fallback_leaves_alone_a_submission_the_teacher_already_graded(): void {
         global $DB;
 

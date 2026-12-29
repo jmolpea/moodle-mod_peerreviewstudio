@@ -24,15 +24,17 @@ settings, all off after installing and after upgrading.
   notified when the last day fails too; meanwhile the submission stays
   ungraded and listed under "Needs attention". "None" keeps the behaviour of
   1.1.1. Learners who have not accepted the AI policy, and work the AI cannot
-  read, are not retried: the tutors are told at once, as before. A daily
-  retry that finds the fallback no longer usable (the provider was removed,
+  read, are not retried: the tutors are told at once, as before. A fallback
+  task that finds the fallback no longer usable (the provider was removed,
   AI was turned off in the course, or the teacher unticked the option) tells
-  the tutors too, instead of stopping without a word. Once a teacher has set
-  the grade the fallback does nothing, also when that happens while the AI is
-  answering: nothing is stored and the learner is not told again. Each task
-  carries the time of its escalation, so a submission that is sent back to
-  matching and escalated again is retried by one chain only. The fallback
-  itself is still off unless the teacher turned it on.
+  the tutors too, once, instead of stopping without a word: a daily retry,
+  and also the task of the first day, which stopped in silence in 1.1.1.
+  Once a teacher has set the grade the fallback does nothing, also when that
+  happens while the AI is answering: nothing is stored and the learner is
+  not told again. Each task carries the time of its escalation, so a
+  submission that is sent back to matching and escalated again is retried by
+  one chain only. The fallback itself is still off unless the teacher turned
+  it on.
 
 ### Added
 - **List of AI grades of exactly 100 or 0 from before 1.1.1.** Until 1.1.1 an

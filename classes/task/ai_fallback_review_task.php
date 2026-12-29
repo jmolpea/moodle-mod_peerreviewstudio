@@ -124,12 +124,14 @@ class ai_fallback_review_task extends ai_review_task {
 
         $client = client::instance();
         if (empty($activity->aifallbackenabled) || !$client->is_enabled_for($activity)) {
-            // The fallback was usable when the submission was escalated. Days
-            // later it may not be (provider removed, AI turned off in the
-            // course, option unticked), and the submission is not escalated
-            // twice: a daily retry that finds it so tells the tutors, or
-            // nobody would ever hear about the ungraded work.
-            if ($dailyattempt > 0 && $submission->aigrade === null) {
+            // The fallback was usable when the submission was escalated, or
+            // this task would not exist. Later it may not be (provider
+            // removed, AI turned off in the course, option unticked), and the
+            // submission is not escalated twice: the task that finds it so,
+            // on the first day or on a daily retry, tells the tutors, or
+            // nobody would ever hear about the ungraded work. It queues
+            // nothing more, so they are told once.
+            if ($submission->aigrade === null) {
                 mtrace('The AI fallback is no longer available for submission ' . $submission->id
                     . '; tutors are notified instead.');
                 \peerreviewstudio_notify_tutors_of_unresolved($activity, [$submission]);
