@@ -58,6 +58,9 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->plugingenerator = $this->getDataGenerator()->get_plugin_generator('mod_peerreviewstudio');
         $this->sink = $this->redirectMessages();
         $this->ai = $this->plugingenerator->use_fake_ai();
+        // The daily retries of the AI fallback have their own tests, which set
+        // them; everywhere else the fallback tells the tutors when it gives up.
+        set_config('aifallbackdailyretries', 0, 'mod_peerreviewstudio');
     }
 
     /**
@@ -1035,5 +1038,177 @@ final class ai_review_task_test extends \advanced_testcase {
         }
         $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
         $this->assertSame([], $this->sink->get_messages());
+    }
+
+    /**
+     * The fallback tasks waiting to run, oldest first.
+     *
+     * @return ai_fallback_review_task[]
+     */
+    protected function queued_fallback_tasks(): array {
+        return array_values(\core\task\manager::get_adhoc_tasks(ai_fallback_review_task::class));
+    }
+
+    public function test_the_number_of_daily_retries_comes_from_the_site_setting_within_its_limits(): void {
+        // The admin setting applies its default on install and upgrade.
+        unset_config('aifallbackdailyretries', 'mod_peerreviewstudio');
+        $this->assertSame(ai_fallback_review_task::DEFAULT_DAILY_RETRIES, ai_fallback_review_task::daily_retries());
+        $this->assertSame(3, ai_fallback_review_task::DEFAULT_DAILY_RETRIES);
+
+        set_config('aifallbackdailyretries', 0, 'mod_peerreviewstudio');
+        $this->assertSame(0, ai_fallback_review_task::daily_retries());
+        set_config('aifallbackdailyretries', 5, 'mod_peerreviewstudio');
+        $this->assertSame(5, ai_fallback_review_task::daily_retries());
+        set_config('aifallbackdailyretries', 99, 'mod_peerreviewstudio');
+        $this->assertSame(ai_fallback_review_task::MAX_DAILY_RETRIES, ai_fallback_review_task::daily_retries());
+        set_config('aifallbackdailyretries', -4, 'mod_peerreviewstudio');
+        $this->assertSame(0, ai_fallback_review_task::daily_retries());
+    }
+
+    public function test_fallback_tries_again_every_day_and_only_then_tells_the_tutors(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 2, 'mod_peerreviewstudio');
+        [, $activity, , $suba] = $this->escalated_submission();
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $escalated = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+        $this->ai->answer_with(null);
+        // The escalation queued the first task; it is run by hand below.
+        $DB->delete_records('task_adhoc');
+
+        // The day of the escalation: the short retries are used up. Nobody is told; tomorrow it is tried again.
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id]);
+        $this->assertSame([], $this->sink->get_messages());
+        $queued = $this->queued_fallback_tasks();
+        $this->assertCount(1, $queued);
+        $this->assertEquals(
+            (object)['submissionid' => (int)$suba->id, 'dailyattempt' => 1, 'escalated' => $escalated],
+            $queued[0]->get_custom_data()
+        );
+        $this->assertEqualsWithDelta(time() + DAYSECS, $queued[0]->get_next_run_time(), 5);
+        // Meanwhile the submission is still ungraded and listed for the tutor who opens the dashboard.
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertCount(1, peerreviewstudio_get_tutor_incident_rows($activity));
+
+        // Each day starts with its own short retries.
+        try {
+            $this->run_task(new ai_fallback_review_task(), (array)$queued[0]->get_custom_data());
+            $this->fail('A daily retry must fail while the provider fails, so that it is retried shortly.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aifallbackfailed', $e->errorcode);
+        }
+
+        // First daily retry gives up: one more day.
+        $DB->delete_records('task_adhoc');
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id, 'dailyattempt' => 1, 'escalated' => $escalated]);
+        $this->assertSame([], $this->sink->get_messages());
+        $queued = $this->queued_fallback_tasks();
+        $this->assertCount(1, $queued);
+        $this->assertSame(2, (int)$queued[0]->get_custom_data()->dailyattempt);
+
+        // Second and last daily retry gives up: now the tutors are told, once, and nothing else is queued.
+        $DB->delete_records('task_adhoc');
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id, 'dailyattempt' => 2, 'escalated' => $escalated]);
+        $messages = $this->sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame('tutorescalation', reset($messages)->eventtype);
+        $this->assertEquals($teacher->id, reset($messages)->useridto);
+        $this->assertSame([], $this->queued_fallback_tasks());
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
+
+    public function test_a_daily_retry_that_works_grades_the_submission_and_tells_no_tutor(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, $activity, $a, $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $escalated = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with(70.0);
+
+        $this->run_task(
+            new ai_fallback_review_task(),
+            ['submissionid' => $suba->id, 'dailyattempt' => 1, 'escalated' => $escalated]
+        );
+
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertSame('closed', $submission->status);
+        $this->assertEqualsWithDelta(70.0, (float)$submission->finalgrade, 0.0001);
+        $names = array_map(static fn($message) => $message->eventtype, $this->sink->get_messages());
+        $this->assertSame(['gradereceived'], array_values($names));
+        $this->assertEquals($a->id, $this->sink->get_messages()[0]->useridto);
+        $this->assertSame([], $this->queued_fallback_tasks());
+        $this->assertSame([], peerreviewstudio_get_tutor_incident_rows($activity));
+    }
+
+    public function test_with_no_daily_retries_the_tutors_are_told_when_the_first_day_gives_up(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 0, 'mod_peerreviewstudio');
+        [, , , $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with(null);
+
+        $task = new ai_fallback_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['submissionid' => $suba->id]);
+
+        $this->assertCount(1, $this->sink->get_messages());
+        $this->assertSame([], $this->queued_fallback_tasks());
+    }
+
+    public function test_a_daily_retry_of_an_earlier_escalation_does_nothing(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, , , $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $escalated = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with(70.0);
+
+        // The submission was matched again and escalated again later: that escalation has its own task.
+        $this->run_task(
+            new ai_fallback_review_task(),
+            ['submissionid' => $suba->id, 'dailyattempt' => 1, 'escalated' => $escalated - 100]
+        );
+
+        $this->assertSame([], $this->ai->requests);
+        $this->assertSame([], $this->sink->get_messages());
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+    }
+
+    public function test_what_the_ai_can_never_grade_is_not_retried_daily(): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        $instance = $this->plugingenerator->create_instance([
+            'course' => $this->course->id,
+            'aireviewenabled' => 1,
+            'aifallbackenabled' => 1,
+        ]);
+        $activity = $this->plugingenerator->get_activity($instance);
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        // This author has not accepted the AI policy.
+        $a = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $suba = $this->plugingenerator->create_submission($instance, $a->id);
+        $DB->set_field('peerreviewstudio_queue', 'timecreated', time() - 5 * DAYSECS, ['submissionid' => $suba->id]);
+        peerreviewstudio_escalate_unresolved_submissions($activity);
+        $DB->delete_records('task_adhoc');
+        $this->sink->clear();
+
+        $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+
+        $this->assertSame([], $this->ai->requests);
+        $this->assertCount(1, $this->sink->get_messages());
+        $this->assertSame([], $this->queued_fallback_tasks());
     }
 }

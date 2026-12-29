@@ -30,11 +30,61 @@ use mod_peerreviewstudio\local\ai\submission_reader;
  * the AI cannot do it (unreadable work, or the provider keeps failing) the
  * tutors are told instead.
  *
+ * When it is the provider that keeps failing, the tutors are not told at
+ * once: the task queues itself again for the next day, as many days as the
+ * site setting says, and only the last failed day reaches the tutors.
+ *
  * @package     mod_peerreviewstudio
  * @copyright   2026 Julio Molpeceres
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_fallback_review_task extends ai_review_task {
+    /** Days the fallback tries again by itself when the site setting was never saved. */
+    const DEFAULT_DAILY_RETRIES = 3;
+
+    /** Highest number of daily retries the site setting accepts. */
+    const MAX_DAILY_RETRIES = 7;
+
+    /**
+     * How many days the fallback tries again by itself before the tutors are told.
+     *
+     * @return int From 0 (the tutors are told as soon as the first day gives up) to MAX_DAILY_RETRIES.
+     */
+    public static function daily_retries(): int {
+        $configured = get_config('mod_peerreviewstudio', 'aifallbackdailyretries');
+        $days = $configured === false ? self::DEFAULT_DAILY_RETRIES : (int)$configured;
+        return min(self::MAX_DAILY_RETRIES, max(0, $days));
+    }
+
+    /**
+     * Queue the same fallback review for tomorrow, if there are daily retries left.
+     *
+     * The new task starts its own round of short retries, so each day is a
+     * full attempt. It carries the time of the escalation it belongs to: if
+     * the submission is matched again and escalated again meanwhile, that
+     * escalation has its own task and this one stops.
+     *
+     * @param \stdClass $submission Submission record, still escalated and ungraded.
+     * @param int $attempt Daily retries already used (0 on the day of the escalation).
+     * @return bool Whether a retry was queued; false means the tutors must be told now.
+     */
+    protected function queue_daily_retry(\stdClass $submission, int $attempt): bool {
+        if ($attempt >= self::daily_retries()) {
+            return false;
+        }
+        $task = new self();
+        $task->set_custom_data([
+            'submissionid' => (int)$submission->id,
+            'dailyattempt' => $attempt + 1,
+            'escalated' => (int)$submission->timeescalated,
+        ]);
+        $task->set_next_run_time(time() + DAYSECS);
+        \core\task\manager::queue_adhoc_task($task);
+        mtrace('The AI fallback review of submission ' . $submission->id . ' will be tried again tomorrow (daily retry '
+            . ($attempt + 1) . ' of ' . self::daily_retries() . ').');
+        return true;
+    }
+
     /**
      * Grade the submission in custom data and close its review cycle.
      *
@@ -50,6 +100,11 @@ class ai_fallback_review_task extends ai_review_task {
         if (!$submission || (int)$submission->userid <= 0 || (int)$submission->timeescalated === 0) {
             return;
         }
+        // A daily retry belongs to one escalation; a later one has its own task.
+        if (isset($data->escalated) && (int)$data->escalated !== (int)$submission->timeescalated) {
+            return;
+        }
+        $dailyattempt = max(0, (int)($data->dailyattempt ?? 0));
         $activity = $DB->get_record('peerreviewstudio', ['id' => $submission->peerreviewstudioid]);
         $client = client::instance();
         if (!$activity || empty($activity->aifallbackenabled) || !$client->is_enabled_for($activity)) {
@@ -102,8 +157,11 @@ class ai_fallback_review_task extends ai_review_task {
                     throw new \moodle_exception('aifallbackfailed', 'mod_peerreviewstudio', '', $client->last_error());
                 }
                 // The provider keeps failing: the submission stays ungraded
-                // and visible as an incident, and the tutors are told.
-                \peerreviewstudio_notify_tutors_of_unresolved($activity, [$current]);
+                // and visible as an incident. It is tried again tomorrow, and
+                // the tutors are told once the daily retries are used up.
+                if (!$this->queue_daily_retry($current, $dailyattempt)) {
+                    \peerreviewstudio_notify_tutors_of_unresolved($activity, [$current]);
+                }
                 return;
             }
 

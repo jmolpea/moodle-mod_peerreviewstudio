@@ -104,4 +104,18 @@ if ($ADMIN->fulltree) {
         get_string('setting_allowshowreviewedwork_desc', 'mod_peerreviewstudio') . $optionlist,
         0
     ));
+
+    // How many days the AI fallback tries again by itself before the tutors
+    // are told that a submission is still without a grade.
+    $retrydays = [0 => get_string('setting_aifallbackdailyretries_none', 'mod_peerreviewstudio')];
+    for ($days = 1; $days <= \mod_peerreviewstudio\task\ai_fallback_review_task::MAX_DAILY_RETRIES; $days++) {
+        $retrydays[$days] = get_string($days === 1 ? 'numday' : 'numdays', 'moodle', $days);
+    }
+    $settings->add(new admin_setting_configselect(
+        'mod_peerreviewstudio/aifallbackdailyretries',
+        get_string('setting_aifallbackdailyretries', 'mod_peerreviewstudio'),
+        get_string('setting_aifallbackdailyretries_desc', 'mod_peerreviewstudio'),
+        \mod_peerreviewstudio\task\ai_fallback_review_task::DEFAULT_DAILY_RETRIES,
+        $retrydays
+    ));
 }
