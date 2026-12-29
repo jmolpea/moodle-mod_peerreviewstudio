@@ -138,4 +138,10 @@ if ($ADMIN->fulltree) {
         get_string('setting_airesumeabandoned_desc', 'mod_peerreviewstudio'),
         0
     ));
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_peerreviewstudio/rubriccopy',
+        get_string('setting_rubriccopy', 'mod_peerreviewstudio'),
+        get_string('setting_rubriccopy_desc', 'mod_peerreviewstudio'),
+        0
+    ));
 }

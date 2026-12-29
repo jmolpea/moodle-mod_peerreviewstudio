@@ -758,3 +758,26 @@ function mod_peerreviewstudio_core_calendar_provide_event_action(
 
     return null;
 }
+
+/**
+ * Add the optional tools of the activity to its settings navigation.
+ *
+ * @param settings_navigation $settings Settings navigation.
+ * @param navigation_node $node Node of the activity.
+ * @return void
+ */
+function peerreviewstudio_extend_settings_navigation(settings_navigation $settings, navigation_node $node): void {
+    $cm = $settings->get_page()->cm;
+    if (!$cm || !\mod_peerreviewstudio\local\rubric_copy::is_enabled()) {
+        return;
+    }
+    if (has_capability(\mod_peerreviewstudio\local\rubric_copy::CAPABILITY, $settings->get_page()->context)) {
+        $node->add(
+            get_string('rubriccopy_heading', 'mod_peerreviewstudio'),
+            new moodle_url('/mod/peerreviewstudio/copyrubric.php', ['id' => $cm->id]),
+            navigation_node::TYPE_SETTING,
+            null,
+            'peerreviewstudiorubriccopy'
+        );
+    }
+}

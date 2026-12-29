@@ -696,6 +696,129 @@ class renderer extends \plugin_renderer_base {
     }
 
     /**
+     * Render a rubric as a table: one row per criterion, with its weight and its levels.
+     *
+     * @param array $rubric Criteria with label, description, weight and levels (label, score).
+     * @param string $caption Name of the table.
+     * @return string
+     */
+    public function rubric_preview(array $rubric, string $caption): string {
+        $table = new html_table();
+        $table->attributes['class'] = 'generaltable peerreviewstudio-table';
+        $table->caption = $caption;
+        $table->captionhide = true;
+        $table->head = [$this->str('rubriccopy_criterion'), $this->str('rubriccopy_weight'), $this->str('rubriccopy_levels')];
+        foreach ($rubric as $criterion) {
+            $levels = '';
+            foreach ($criterion['levels'] as $level) {
+                $levels .= html_writer::tag('li', $this->str('rubriccopy_level', (object)[
+                    'label' => s($level['label']),
+                    'score' => format_float((float)$level['score'], 2, true, true),
+                ]));
+            }
+            $cell = html_writer::tag('strong', s($criterion['label']));
+            if (trim((string)$criterion['description']) !== '') {
+                $cell .= html_writer::tag('div', s($criterion['description']), ['class' => 'peerreviewstudio-muted']);
+            }
+            $table->data[] = [
+                $cell,
+                format_float((float)$criterion['weight'], 2, true, true),
+                html_writer::tag('ul', $levels, ['class' => 'peerreviewstudio-levels']),
+            ];
+        }
+        return $this->table_wrap($table);
+    }
+
+    /**
+     * Render the page that copies the rubric of another activity, with the preview.
+     *
+     * @param \cm_info $cm Course module of the target activity.
+     * @param \stdClass[] $sources Activities offered, from \mod_peerreviewstudio\local\rubric_copy::sources().
+     * @param int $sourceid Source chosen, or 0.
+     * @param array $sourcerubric Rubric of the chosen source (empty when none is chosen).
+     * @param array $currentrubric Rubric the target has now.
+     * @param string $blockedreason Name of the string that says why the rubric cannot be replaced, or ''.
+     * @return string
+     */
+    public function rubric_copy_page(
+        \cm_info $cm,
+        array $sources,
+        int $sourceid,
+        array $sourcerubric,
+        array $currentrubric,
+        string $blockedreason
+    ): string {
+        $pageurl = new moodle_url('/mod/peerreviewstudio/copyrubric.php', ['id' => $cm->id]);
+        $backurl = new moodle_url('/mod/peerreviewstudio/view.php', ['id' => $cm->id]);
+
+        $out = html_writer::start_div('peerreviewstudio-shell');
+        $out .= html_writer::tag('p', html_writer::link($backurl, '← ' . $this->str('backtodashboard')));
+
+        $out .= $this->card_start($this->str('rubriccopy_heading'));
+        $out .= html_writer::tag('p', $this->str('rubriccopy_intro'));
+        if ($blockedreason !== '') {
+            $out .= html_writer::tag('p', $this->str($blockedreason), ['class' => 'peerreviewstudio-notice']);
+        } else if (!$sources) {
+            $out .= html_writer::tag('p', $this->str('rubriccopy_nosources'), ['class' => 'peerreviewstudio-notice']);
+        } else {
+            $options = [];
+            foreach ($sources as $source) {
+                $options[$source->id] = $this->str('rubriccopy_sourceoption', (object)[
+                    'activity' => $source->name,
+                    'course' => $source->coursename,
+                ]);
+            }
+            $out .= html_writer::start_tag('form', [
+                'method' => 'get',
+                'action' => $pageurl->out_omit_querystring(),
+                'class' => 'peerreviewstudio-inline-form',
+            ]);
+            $out .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'id', 'value' => $cm->id]);
+            $out .= html_writer::label($this->str('rubriccopy_source'), 'id_rubricsource');
+            $out .= html_writer::select(
+                $options,
+                'source',
+                $sourceid ?: '',
+                ['' => $this->str('rubriccopy_choose')],
+                ['id' => 'id_rubricsource', 'class' => 'form-select']
+            );
+            $out .= html_writer::tag('button', $this->str('rubriccopy_preview'), [
+                'type' => 'submit',
+                'class' => 'btn btn-secondary',
+            ]);
+            $out .= html_writer::end_tag('form');
+        }
+        $out .= $this->card_end();
+
+        if ($blockedreason === '' && $sourceid && $sourcerubric) {
+            $out .= $this->card_start($this->str('rubriccopy_previewheading', $sources[$sourceid]->name));
+            $out .= html_writer::tag('p', $this->str('rubriccopy_previewintro'));
+            $out .= $this->rubric_preview($sourcerubric, $this->str('rubriccopy_previewcaption'));
+            $out .= html_writer::start_tag('form', [
+                'method' => 'post',
+                'action' => $pageurl->out_omit_querystring(),
+                'class' => 'peerreviewstudio-inline-form',
+            ]);
+            foreach (['id' => $cm->id, 'source' => $sourceid, 'confirm' => 1, 'sesskey' => sesskey()] as $name => $value) {
+                $out .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
+            }
+            $out .= html_writer::tag('button', $this->str('rubriccopy_confirm'), [
+                'type' => 'submit',
+                'class' => 'btn btn-primary',
+            ]);
+            $out .= html_writer::link($backurl, get_string('cancel'), ['class' => 'btn btn-link']);
+            $out .= html_writer::end_tag('form');
+            $out .= $this->card_end();
+        }
+
+        $out .= $this->card_start($this->str('rubriccopy_currentheading'));
+        $out .= $this->rubric_preview($currentrubric, $this->str('rubriccopy_currentcaption'));
+        $out .= $this->card_end();
+
+        return $out . html_writer::end_div();
+    }
+
+    /**
      * Render the participant name cell, linking to the submission detail page.
      *
      * @param \cm_info $cm Course module.

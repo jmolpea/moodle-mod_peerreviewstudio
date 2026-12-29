@@ -373,6 +373,12 @@
     padding-left: 1.25rem;
 }
 
+/* The levels of a criterion in the preview of a rubric. */
+.path-mod-peerreviewstudio .peerreviewstudio-levels {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
 /* The wrap is a named region that takes the keyboard focus, so a table
    wider than the screen can be scrolled without a mouse. */
 .path-mod-peerreviewstudio .peerreviewstudio-table-wrap:focus-visible {
