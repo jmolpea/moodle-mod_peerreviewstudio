@@ -199,6 +199,55 @@ final class rubric_copy_test extends \advanced_testcase {
         $this->assertSame($before, rubric_copy::definition((int)$target->id));
     }
 
+    public function test_a_review_handed_in_while_the_rubric_is_replaced_undoes_the_copy(): void {
+        global $DB;
+
+        // The copy must really be undone, so this test cannot run inside a transaction of its own.
+        $this->preventResetByRollback();
+        $target = $this->activity_with_rubric($this->course, 'Target');
+        $source = $this->activity_with_rubric($this->course, 'Source');
+        $a = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $b = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $suba = $this->plugingenerator->create_submission($target, (int)$a->id);
+        $this->plugingenerator->create_submission($target, (int)$b->id);
+        $assignment = $this->plugingenerator->get_open_assignment((int)$suba->id, (int)$b->id);
+        $before = rubric_copy::definition((int)$target->id);
+        $cm = get_coursemodule_from_instance('peerreviewstudio', $target->id);
+
+        // A copy during which a reviewer hands in a review, after the check that found none.
+        $copier = new class extends rubric_copy {
+            /** @var \Closure|null What happens on the site while the rubric is being replaced. */
+            public static ?\Closure $meanwhile = null;
+
+            /**
+             * Replace the rubric, and let the review arrive.
+             *
+             * @param int $targetid Target activity id.
+             * @param array $definition Rubric definition.
+             */
+            protected static function replace_rubric(int $targetid, array $definition): void {
+                parent::replace_rubric($targetid, $definition);
+                (self::$meanwhile)();
+            }
+        };
+        $copier::$meanwhile = function () use ($target, $assignment): void {
+            $this->plugingenerator->create_review($target, $assignment, 1);
+        };
+
+        $this->setUser($this->teacher);
+        $this->assertSame('', rubric_copy::blocked_reason((int)$target->id));
+        try {
+            $copier::copy($target, $cm, (int)$source->id);
+            $this->fail('A review that arrived meanwhile must undo the copy.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('rubriccopy_blocked_answers', $e->errorcode);
+        }
+
+        // The rubric is the one the reviewer saw, and nothing is left half done.
+        $this->assertFalse($DB->is_transaction_started());
+        $this->assertSame($before, rubric_copy::definition((int)$target->id));
+    }
+
     public function test_the_copy_is_refused_without_permission_on_either_activity(): void {
         $foreigncourse = $this->getDataGenerator()->create_course();
         $target = $this->activity_with_rubric($this->course, 'Target');

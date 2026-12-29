@@ -160,9 +160,11 @@ class rubric_copy {
      * Replace the rubric of the target with a copy of the rubric of the source.
      *
      * The caller checks that the site setting is on. This method checks
-     * everything else again: the capability on both activities, that the
-     * source is one of those offered, and that no review has answered the
-     * current rubric of the target.
+     * everything else again: the capability on both activities, and that
+     * no review has answered the current rubric of the target. That last
+     * check is repeated inside the transaction, after the rubric was
+     * replaced: a review handed in meanwhile undoes the copy, so its
+     * answers never end up on levels with another text and another score.
      *
      * @param \stdClass $target Target activity record.
      * @param \cm_info|\stdClass $targetcm Course module of the target.
@@ -188,12 +190,35 @@ class rubric_copy {
         }
 
         $transaction = $DB->start_delegated_transaction();
-        \peerreviewstudio_sync_activity_rubric((int)$target->id, $definition);
+        try {
+            static::replace_rubric((int)$target->id, $definition);
+            $reason = self::blocked_reason((int)$target->id);
+            if ($reason !== '') {
+                throw new \moodle_exception($reason, 'mod_peerreviewstudio');
+            }
+        } catch (\Throwable $e) {
+            // Undoes the replacement and throws the exception again.
+            $transaction->rollback($e);
+        }
         $transaction->allow_commit();
 
         \core\event\course_module_updated::create_from_cm(
             get_coursemodule_from_id('peerreviewstudio', (int)$targetcm->id, 0, false, MUST_EXIST),
             $context
         )->trigger();
+    }
+
+    /**
+     * Write the copied definition as the rubric of the target.
+     *
+     * @param int $targetid Target activity id.
+     * @param array $definition Rubric definition, as returned by {@see self::definition()}.
+     * @return void
+     */
+    protected static function replace_rubric(int $targetid, array $definition): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
+
+        \peerreviewstudio_sync_activity_rubric($targetid, $definition);
     }
 }
