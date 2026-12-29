@@ -288,8 +288,12 @@ class client {
      * reply is rejected, and the caller treats it as a failed evaluation
      * that is tried again later.
      *
+     * A reply with a valid grade and no feedback is rejected in the same
+     * way: a grade the learner cannot understand is not a result. The
+     * retries are those of every failed evaluation, so they are bounded.
+     *
      * @param string $raw Raw model text.
-     * @return array|null ['grade' => float 0-100, 'feedback' => string], or null when the reply is not valid.
+     * @return array|null ['grade' => float 0-100, 'feedback' => non-empty string], or null when the reply is not valid.
      */
     public static function parse_result(string $raw): ?array {
         // Models sometimes wrap JSON in markdown fences; strip them.
@@ -316,10 +320,12 @@ class client {
             $feedback = implode("\n", array_map('strval', array_filter($feedback, 'is_scalar')));
         }
 
-        return [
-            'grade' => $grade,
-            'feedback' => is_scalar($feedback) ? trim((string)$feedback) : '',
-        ];
+        $feedback = is_scalar($feedback) ? trim((string)$feedback) : '';
+        if ($feedback === '') {
+            return null;
+        }
+
+        return ['grade' => $grade, 'feedback' => $feedback];
     }
 
     /**

@@ -975,4 +975,65 @@ final class ai_review_task_test extends \advanced_testcase {
         );
         $this->assertNotEmpty($a);
     }
+
+    /**
+     * AI answers that carry a valid grade and no usable comment.
+     *
+     * @return array[]
+     */
+    public static function answer_without_feedback_provider(): array {
+        return [
+            'no feedback' => ['{"grade": 70}'],
+            'blank feedback' => ['{"grade": 70, "feedback": "   "}'],
+        ];
+    }
+
+    /**
+     * A grade that comes without a comment is asked again, and abandoned like any other failure.
+     *
+     * @dataProvider answer_without_feedback_provider
+     * @param string $answer What the AI answers.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('answer_without_feedback_provider')]
+    public function test_an_answer_without_feedback_is_retried_and_never_stored(string $answer): void {
+        global $DB;
+
+        [, , , $suba, $review] = $this->reviewed_submission();
+        $this->ai->answer = $answer;
+
+        try {
+            $this->run_task(new ai_review_task(), ['reviewid' => $review->id]);
+            $this->fail('The task must fail so that the answer is asked again.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aireviewfailed', $e->errorcode);
+        }
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertNull($DB->get_field('peerreviewstudio_reviews', 'aireviewergrade', ['id' => $review->id]));
+
+        // The retries are bounded: after the usual waits the evaluation is abandoned, with no grade.
+        $task = new ai_review_task();
+        $task->set_fail_delay(ai_review_task::GIVE_UP_FAIL_DELAY);
+        $this->run_task($task, ['reviewid' => $review->id]);
+        $submission = $DB->get_record('peerreviewstudio_submissions', ['id' => $suba->id]);
+        $this->assertNull($submission->aigrade);
+        $this->assertGreaterThan(0, (int)$submission->aitimegraded);
+        // The grade of the peers stands on its own.
+        $this->assertEqualsWithDelta(100.0, (float)$submission->submissiongrade, 0.0001);
+    }
+
+    public function test_fallback_asks_again_when_the_answer_has_no_feedback(): void {
+        global $DB;
+
+        [, , , $suba] = $this->escalated_submission();
+        $this->ai->answer = '{"grade": 70}';
+
+        try {
+            $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id]);
+            $this->fail('The task must fail so that the answer is asked again.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('aifallbackfailed', $e->errorcode);
+        }
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertSame([], $this->sink->get_messages());
+    }
 }

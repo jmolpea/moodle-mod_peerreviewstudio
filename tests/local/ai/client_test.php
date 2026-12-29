@@ -160,7 +160,11 @@ final class client_test extends \advanced_testcase {
             'zero' => ['{"grade": 0, "feedback": "Nothing was answered"}', ['grade' => 0.0, 'feedback' => 'Nothing was answered']],
             'highest' => ['{"grade": 100, "feedback": "Flawless"}', ['grade' => 100.0, 'feedback' => 'Flawless']],
             'numeric string' => ['{"grade": " 48 ", "feedback": "Fair"}', ['grade' => 48.0, 'feedback' => 'Fair']],
-            'no feedback' => ['{"grade": 70}', ['grade' => 70.0, 'feedback' => '']],
+            // A grade that comes without a comment is not a result: the answer is rejected and asked again.
+            'no feedback' => ['{"grade": 70}', null],
+            'empty feedback' => ['{"grade": 70, "feedback": "  "}', null],
+            'feedback is null' => ['{"grade": 70, "feedback": null}', null],
+            'feedback is an empty list' => ['{"grade": 70, "feedback": []}', null],
             'feedback list' => ['{"grade": 10, "feedback": ["One", "Two"]}', ['grade' => 10.0, 'feedback' => "One\nTwo"]],
             'no grade' => ['{"feedback": "No grade"}', null],
             'grade not numeric' => ['{"grade": "excellent"}', null],
