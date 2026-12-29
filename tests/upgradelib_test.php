@@ -23,6 +23,8 @@ require_once($CFG->dirroot . '/mod/peerreviewstudio/db/upgradelib.php');
 require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
 
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('mod_peerreviewstudio_upgrade_ai_scale_fix_time')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_peerreviewstudio_install')]
 /**
  * Tests for the upgrade helpers.
  *
@@ -30,6 +32,8 @@ require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
  * @copyright   2026 Julio Molpeceres
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers      ::mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities
+ * @covers      ::mod_peerreviewstudio_upgrade_ai_scale_fix_time
+ * @covers      ::xmldb_peerreviewstudio_install
  */
 final class upgradelib_test extends \advanced_testcase {
     public function test_the_upgrade_keeps_the_option_only_where_ai_review_was_on_and_the_site_decides(): void {
@@ -62,5 +66,79 @@ final class upgradelib_test extends \advanced_testcase {
         set_config('allowshowreviewedwork', 1, 'mod_peerreviewstudio');
         $this->assertTrue(peerreviewstudio_ai_sees_reviewed_work($activity));
         $this->assertFalse(peerreviewstudio_ai_sees_reviewed_work($DB->get_record('peerreviewstudio', ['id' => $withoutai->id])));
+    }
+
+    /**
+     * Write one line of the upgrade log of the plugin.
+     *
+     * @param int $version Version the plugin had.
+     * @param int $targetversion Version it was going to.
+     * @param int $time When.
+     */
+    protected function log_upgrade(int $version, int $targetversion, int $time): void {
+        global $DB, $USER;
+
+        $DB->insert_record('upgrade_log', (object)[
+            'type' => 0,
+            'plugin' => 'mod_peerreviewstudio',
+            'version' => $version,
+            'targetversion' => $targetversion,
+            'info' => 'Plugin upgraded',
+            'userid' => (int)$USER->id,
+            'timemodified' => $time,
+        ]);
+    }
+
+    public function test_a_site_older_than_the_scale_fix_starts_rejecting_now(): void {
+        $this->resetAfterTest();
+        $this->log_upgrade(2026121403, 2026121403, time() - 30 * DAYSECS);
+
+        $this->assertEqualsWithDelta(time(), mod_peerreviewstudio_upgrade_ai_scale_fix_time(2026121403, 2026122800), 5);
+    }
+
+    public function test_a_site_that_already_ran_the_scale_fix_takes_the_day_it_reached_it(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $DB->delete_records('upgrade_log', ['plugin' => 'mod_peerreviewstudio']);
+        $reached = time() - 3 * DAYSECS;
+        $this->log_upgrade(2026121403, 2026121403, time() - 30 * DAYSECS);
+        // The log is written with the new version once the upgrade is done.
+        $this->log_upgrade(2026122800, 2026122800, $reached);
+        $this->log_upgrade(2026122800, 2026122800, $reached + DAYSECS);
+        // Another plugin does not count.
+        $DB->insert_record('upgrade_log', (object)[
+            'type' => 0,
+            'plugin' => 'mod_forum',
+            'version' => 2099010100,
+            'targetversion' => 2099010100,
+            'info' => 'Plugin upgraded',
+            'userid' => 0,
+            'timemodified' => time() - 20 * DAYSECS,
+        ]);
+
+        $this->assertSame($reached, mod_peerreviewstudio_upgrade_ai_scale_fix_time(2026122800, 2026122800));
+    }
+
+    public function test_without_a_usable_upgrade_log_the_scale_fix_starts_now(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $DB->delete_records('upgrade_log', ['plugin' => 'mod_peerreviewstudio']);
+
+        $this->assertEqualsWithDelta(time(), mod_peerreviewstudio_upgrade_ai_scale_fix_time(2026122800, 2026122800), 5);
+    }
+
+    public function test_a_new_site_records_that_it_rejects_grades_outside_the_scale_from_the_start(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/peerreviewstudio/db/install.php');
+
+        $this->resetAfterTest();
+        // The test site was installed with this code.
+        $this->assertGreaterThan(0, (int)get_config('mod_peerreviewstudio', 'aiscalefixtime'));
+
+        unset_config('aiscalefixtime', 'mod_peerreviewstudio');
+        $this->assertTrue(xmldb_peerreviewstudio_install());
+        $this->assertEqualsWithDelta(time(), (int)get_config('mod_peerreviewstudio', 'aiscalefixtime'), 5);
     }
 }

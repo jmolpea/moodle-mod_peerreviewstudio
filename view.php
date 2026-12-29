@@ -31,6 +31,7 @@ require_once(__DIR__ . '/lib.php');
 use mod_peerreviewstudio\local\ai\client;
 use mod_peerreviewstudio\local\form\review_form;
 use mod_peerreviewstudio\local\form\submission_form;
+use mod_peerreviewstudio\local\legacy_ai_grades;
 use mod_peerreviewstudio\local\matching_check;
 use mod_peerreviewstudio\local\service\dashboard_service;
 
@@ -290,6 +291,16 @@ if ($canviewreport) {
         $canmanageassignments,
         $showemail,
         $groupmode != NOGROUPS ? groups_print_activity_menu($cm, $pageurl, true) : ''
+    );
+
+    // AI grades stored before 1.1.1 that may have been cut to 100 or 0: a
+    // list to look at, shown only where there are any.
+    echo $renderer->legacy_ai_grades(
+        $cm,
+        $activity,
+        legacy_ai_grades::rows((int)$activity->id, $groupid),
+        legacy_ai_grades::count((int)$activity->id, $groupid),
+        legacy_ai_grades::fixed_since()
     );
 }
 

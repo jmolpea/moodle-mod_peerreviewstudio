@@ -39,3 +39,37 @@ function mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities(
 
     $DB->set_field('peerreviewstudio', 'aishowreviewedwork', 1, ['aireviewenabled' => 1]);
 }
+
+/**
+ * When this site started rejecting AI grades outside the 0 to 100 scale.
+ *
+ * Version 1.1.1 (2026122800) stopped turning an AI answer of 140 into 100,
+ * and one of -5 into 0. The AI grades of exactly 100 or 0 stored before
+ * that are listed for the teacher, so the moment must be known. A site
+ * that comes from an older version starts now; one that already ran 1.1.1
+ * started when the upgrade log says it reached that version.
+ *
+ * @param int $oldversion Version the site is upgrading from.
+ * @param int $fixedinversion First version with the fix.
+ * @return int Unix time.
+ */
+function mod_peerreviewstudio_upgrade_ai_scale_fix_time(int $oldversion, int $fixedinversion): int {
+    global $DB;
+
+    if ($oldversion < $fixedinversion) {
+        return time();
+    }
+    $entries = $DB->get_records(
+        'upgrade_log',
+        ['plugin' => 'mod_peerreviewstudio'],
+        'timemodified ASC, id ASC',
+        'id, version, targetversion, timemodified'
+    );
+    foreach ($entries as $entry) {
+        if (max((int)$entry->version, (int)$entry->targetversion) >= $fixedinversion) {
+            return (int)$entry->timemodified;
+        }
+    }
+
+    return time();
+}

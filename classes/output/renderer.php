@@ -696,6 +696,67 @@ class renderer extends \plugin_renderer_base {
     }
 
     /**
+     * Render the list of AI grades stored before 1.1.1 that are exactly 100 or 0.
+     *
+     * The list is closed until the tutor opens it, and it is not rendered
+     * at all when there is nothing to list.
+     *
+     * @param \cm_info $cm Course module.
+     * @param \stdClass $activity Activity record.
+     * @param \stdClass[] $rows Rows of \mod_peerreviewstudio\local\legacy_ai_grades::rows().
+     * @param int $total How many there are in all.
+     * @param int $fixedsince When the site started rejecting AI grades outside the scale.
+     * @return string
+     */
+    public function legacy_ai_grades(\cm_info $cm, \stdClass $activity, array $rows, int $total, int $fixedsince): string {
+        if ($total === 0) {
+            return '';
+        }
+
+        $table = new html_table();
+        $table->attributes['class'] = 'generaltable peerreviewstudio-table';
+        $table->caption = $this->str('legacyaigrades_caption');
+        $table->captionhide = true;
+        $table->head = [
+            $this->str('dashboardparticipant'),
+            $this->str('legacyaigrades_aigrade'),
+            $this->str('legacyaigrades_date'),
+            $this->str('dashboardgrade'),
+        ];
+        $dateformat = get_string('strftimedatetimeshort', 'langconfig');
+        foreach ($rows as $row) {
+            $grade = html_writer::tag('strong', $this->grade($row->finalgrade));
+            if ($row->teachergradeoverride !== null) {
+                $grade .= ' ' . $this->chip($this->str('gradeoverridden'), 'phase');
+            }
+            $table->data[] = [
+                $this->participant_cell($cm, $row, false),
+                $this->str('legacyaigrades_outof100', format_float((float)$row->aigrade, 2)),
+                userdate((int)$row->aitimegraded, $dateformat),
+                $grade,
+            ];
+        }
+
+        $body = html_writer::tag('p', $this->str('legacyaigrades_explanation', userdate($fixedsince, $dateformat)));
+        $body .= $this->table_wrap($table);
+        if ($total > count($rows)) {
+            $body .= html_writer::tag(
+                'p',
+                $this->str('legacyaigrades_more', $total - count($rows)),
+                ['class' => 'peerreviewstudio-muted']
+            );
+        }
+
+        $out = html_writer::start_tag('section', ['class' => 'peerreviewstudio-card']);
+        $out .= html_writer::tag(
+            'details',
+            html_writer::tag('summary', $this->str('legacyaigrades_heading', $total)) . $body,
+            ['class' => 'peerreviewstudio-details']
+        );
+        return $out . html_writer::end_tag('section');
+    }
+
+    /**
      * Render a rubric as a table: one row per criterion, with its weight and its levels.
      *
      * @param array $rubric Criteria with label, description, weight and levels (label, score).

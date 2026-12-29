@@ -367,6 +367,16 @@
     overflow-x: auto;
 }
 
+/* A list that stays closed until the tutor opens it. */
+.path-mod-peerreviewstudio .peerreviewstudio-details > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.path-mod-peerreviewstudio .peerreviewstudio-details[open] > summary {
+    margin-bottom: 0.75rem;
+}
+
 /* The reasons why the matching cannot work out. */
 .path-mod-peerreviewstudio .peerreviewstudio-checklist {
     margin: 0 0 0.75rem;

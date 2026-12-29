@@ -584,5 +584,21 @@ function xmldb_peerreviewstudio_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026121403, 'peerreviewstudio');
     }
 
+    if ($oldversion < 2026122900) {
+        // Remember when the site started rejecting AI grades outside the
+        // scale (1.1.1), to list for teachers the older AI grades of exactly
+        // 100 or 0. Nothing else changes: no table, no stored grade.
+        require_once(__DIR__ . '/upgradelib.php');
+        if (get_config('mod_peerreviewstudio', 'aiscalefixtime') === false) {
+            set_config(
+                'aiscalefixtime',
+                mod_peerreviewstudio_upgrade_ai_scale_fix_time($oldversion, 2026122800),
+                'mod_peerreviewstudio'
+            );
+        }
+
+        upgrade_mod_savepoint(true, 2026122900, 'peerreviewstudio');
+    }
+
     return true;
 }
