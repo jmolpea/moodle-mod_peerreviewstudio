@@ -100,7 +100,7 @@ class ai_fallback_review_task extends ai_review_task {
         if (!$submission || (int)$submission->userid <= 0 || (int)$submission->timeescalated === 0) {
             return;
         }
-        // A daily retry belongs to one escalation; a later one has its own task.
+        // A task belongs to one escalation; a later one has its own task.
         if (isset($data->escalated) && (int)$data->escalated !== (int)$submission->timeescalated) {
             return;
         }

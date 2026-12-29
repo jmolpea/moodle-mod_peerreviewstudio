@@ -1467,4 +1467,40 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertSame([], $this->sink->get_messages());
         $this->assertSame([], $this->queued_fallback_tasks());
     }
+
+    public function test_the_first_fallback_task_belongs_to_its_escalation(): void {
+        global $DB;
+
+        [, $activity, , $suba] = $this->escalated_submission();
+        $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $first = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+
+        // The escalation queued the task with its own time.
+        $queued = $this->queued_fallback_tasks();
+        $this->assertCount(1, $queued);
+        $this->assertEquals(
+            (object)['submissionid' => (int)$suba->id, 'escalated' => $first],
+            $queued[0]->get_custom_data()
+        );
+
+        // A tutor sends the submission back to matching and it is escalated again later.
+        $second = $first + 600;
+        $DB->set_field('peerreviewstudio_submissions', 'timeescalated', $second, ['id' => $suba->id]);
+        $this->ai->answer_with(70.0);
+
+        // The task of the first escalation, still waiting for a retry, stops.
+        $this->run_task(new ai_fallback_review_task(), (array)$queued[0]->get_custom_data());
+        $this->assertSame([], $this->ai->requests);
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+
+        // The task of the second one grades it, once.
+        $this->run_task(new ai_fallback_review_task(), ['submissionid' => $suba->id, 'escalated' => $second]);
+        $this->assertCount(1, $this->ai->requests);
+        $this->assertEqualsWithDelta(
+            70.0,
+            (float)$DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]),
+            0.0001
+        );
+        $this->assertNotEmpty($activity->id);
+    }
 }

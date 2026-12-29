@@ -2348,8 +2348,12 @@ function peerreviewstudio_escalate_unresolved_submissions(stdClass $activity): i
         $escalated++;
 
         if ($usefallback) {
+            // The task carries the time of this escalation: if a tutor sends
+            // the submission back to matching and it is escalated again, the
+            // task of the earlier escalation stops instead of running beside
+            // the new one.
             $task = new \mod_peerreviewstudio\task\ai_fallback_review_task();
-            $task->set_custom_data(['submissionid' => (int)$submission->id]);
+            $task->set_custom_data(['submissionid' => (int)$submission->id, 'escalated' => $now]);
             \core\task\manager::queue_adhoc_task($task);
         } else {
             $fortutors[] = $submission;
