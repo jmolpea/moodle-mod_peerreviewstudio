@@ -1342,4 +1342,55 @@ final class ai_review_task_test extends \advanced_testcase {
         $this->assertEquals($b->id, $this->ai->requests[0]->userid);
         $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
     }
+
+    /**
+     * Ways in which the fallback stops being usable days after the escalation.
+     *
+     * @return array[]
+     */
+    public static function fallback_no_longer_usable_provider(): array {
+        return [
+            'the teacher unticked the fallback' => ['aifallbackenabled'],
+            'the teacher unticked the AI review' => ['aireviewenabled'],
+            'the site has no AI provider any more' => ['provider'],
+        ];
+    }
+
+    /**
+     * A daily retry that finds the fallback gone tells the tutors: the submission is never escalated twice.
+     *
+     * @dataProvider fallback_no_longer_usable_provider
+     * @param string $what What changed since the escalation.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('fallback_no_longer_usable_provider')]
+    public function test_a_daily_retry_tells_the_tutors_when_the_fallback_is_no_longer_usable(string $what): void {
+        global $DB;
+
+        set_config('aifallbackdailyretries', 3, 'mod_peerreviewstudio');
+        [, $activity, , $suba] = $this->escalated_submission();
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $escalated = (int)$DB->get_field('peerreviewstudio_submissions', 'timeescalated', ['id' => $suba->id]);
+        $DB->delete_records('task_adhoc');
+        $this->ai->answer_with(70.0);
+        if ($what === 'provider') {
+            $this->ai->available = false;
+        } else {
+            $DB->set_field('peerreviewstudio', $what, 0, ['id' => $activity->id]);
+        }
+
+        $this->run_task(
+            new ai_fallback_review_task(),
+            ['submissionid' => $suba->id, 'dailyattempt' => 2, 'escalated' => $escalated]
+        );
+
+        $this->assertSame([], $this->ai->requests);
+        $messages = $this->sink->get_messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame('tutorescalation', reset($messages)->eventtype);
+        $this->assertEquals($teacher->id, reset($messages)->useridto);
+        // Nothing else is queued, and the submission is still there for whoever opens the dashboard.
+        $this->assertSame([], $this->queued_fallback_tasks());
+        $this->assertNull($DB->get_field('peerreviewstudio_submissions', 'aigrade', ['id' => $suba->id]));
+        $this->assertCount(1, peerreviewstudio_get_tutor_incident_rows($this->plugingenerator->get_activity($activity)));
+    }
 }

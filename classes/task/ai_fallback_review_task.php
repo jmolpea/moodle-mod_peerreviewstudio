@@ -106,8 +106,7 @@ class ai_fallback_review_task extends ai_review_task {
         }
         $dailyattempt = max(0, (int)($data->dailyattempt ?? 0));
         $activity = $DB->get_record('peerreviewstudio', ['id' => $submission->peerreviewstudioid]);
-        $client = client::instance();
-        if (!$activity || empty($activity->aifallbackenabled) || !$client->is_enabled_for($activity)) {
+        if (!$activity) {
             return;
         }
 
@@ -115,6 +114,21 @@ class ai_fallback_review_task extends ai_review_task {
         // run; if so the normal peer-average path applies and the fallback
         // is no longer needed.
         if (\peerreviewstudio_count_received_reviews((int)$submission->id) > 0) {
+            return;
+        }
+
+        $client = client::instance();
+        if (empty($activity->aifallbackenabled) || !$client->is_enabled_for($activity)) {
+            // The fallback was usable when the submission was escalated. Days
+            // later it may not be (provider removed, AI turned off in the
+            // course, option unticked), and the submission is not escalated
+            // twice: a daily retry that finds it so tells the tutors, or
+            // nobody would ever hear about the ungraded work.
+            if ($dailyattempt > 0 && $submission->aigrade === null) {
+                mtrace('The AI fallback is no longer available for submission ' . $submission->id
+                    . '; tutors are notified instead.');
+                \peerreviewstudio_notify_tutors_of_unresolved($activity, [$submission]);
+            }
             return;
         }
 
