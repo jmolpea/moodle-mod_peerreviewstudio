@@ -73,3 +73,27 @@ function mod_peerreviewstudio_upgrade_ai_scale_fix_time(int $oldversion, int $fi
 
     return time();
 }
+
+/**
+ * Leave the AI fallback without daily retries on a site that upgrades to 1.2.0.
+ *
+ * The daily retries of the fallback are new in 1.2.0 and their site setting
+ * defaults to 3 days. That default is for new sites. On a site that already
+ * had the plugin the tutors were told as soon as the fallback gave up, and
+ * that stays so until the administrator chooses a number of days: the
+ * setting is stored here as 0 ("None"), before Moodle writes the default of
+ * the settings it finds without a value after the upgrade.
+ *
+ * A value that is already stored is kept. It can only come from a site that
+ * ran a build of 1.2.0 made before its release.
+ *
+ * @return bool Whether the 0 was stored.
+ */
+function mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries(): bool {
+    if (get_config('mod_peerreviewstudio', 'aifallbackdailyretries') !== false) {
+        return false;
+    }
+    set_config('aifallbackdailyretries', 0, 'mod_peerreviewstudio');
+
+    return true;
+}

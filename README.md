@@ -125,8 +125,10 @@ page that tests it. Teachers then enable AI review per activity.
 - With the AI fallback enabled, a submission nobody reviewed is graded by the
   AI. If the learner has not accepted the AI policy or the work cannot be
   read, the tutors are notified instead. If the provider keeps failing, the
-  fallback tries again by itself once a day (3 days by default, 0 to 7 in the
-  plugin settings) and the tutors are notified after the last of those days.
+  fallback tries again by itself once a day (0 to 7 days in the plugin
+  settings: 3 on a new site, none on a site that had the plugin before 1.2.0
+  until its administrator sets them) and the tutors are notified after the
+  last of those days.
 - An AI answer is only kept when it carries a grade from 0 to 100 and a
   comment. Anything else is asked again, a bounded number of times.
 - The model must be able to answer with a small JSON object. Current chat

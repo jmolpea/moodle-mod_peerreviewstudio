@@ -32,14 +32,20 @@ use mod_peerreviewstudio\local\ai\submission_reader;
  *
  * When it is the provider that keeps failing, the tutors are not told at
  * once: the task queues itself again for the next day, as many days as the
- * site setting says, and only the last failed day reaches the tutors.
+ * site setting says, and only the last failed day reaches the tutors. The
+ * setting starts at 3 days on a new site and at 0 on a site that upgrades,
+ * where the tutors are told as soon as the first day gives up.
  *
  * @package     mod_peerreviewstudio
  * @copyright   2026 Julio Molpeceres
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class ai_fallback_review_task extends ai_review_task {
-    /** Days the fallback tries again by itself when the site setting was never saved. */
+    /**
+     * Days the fallback tries again by itself on a new site: the default of
+     * the site setting, and what applies until that setting is saved. A site
+     * that upgrades to 1.2.0 has 0 stored by its upgrade step instead.
+     */
     const DEFAULT_DAILY_RETRIES = 3;
 
     /** Highest number of daily retries the site setting accepts. */

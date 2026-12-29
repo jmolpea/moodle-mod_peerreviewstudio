@@ -4,7 +4,9 @@
 
 No database table or field changes. Settings, capabilities, web services and
 stored data keep their names and values. The three new functions are site
-settings, all off after installing and after upgrading.
+settings, all off after installing and after upgrading. The daily retries of
+the AI fallback start at 3 days on new sites and at none on sites that
+upgrade.
 
 ### Changed
 - **An AI answer with a grade and no comment is asked again.** A grade that
@@ -20,11 +22,14 @@ settings, all off after installing and after upgrading.
   and notify the tutors. It now queues itself for the next day, with a new
   round of short retries, for the number of days set in the new site setting
   "Days the AI fallback tries again by itself before the tutors are told"
-  (0 to 7; 3 by default, also on sites that upgrade). The tutors are only
-  notified when the last day fails too; meanwhile the submission stays
-  ungraded and listed under "Needs attention". "None" keeps the behaviour of
-  1.1.1. Learners who have not accepted the AI policy, and work the AI cannot
-  read, are not retried: the tutors are told at once, as before. A fallback
+  (0 to 7). The tutors are only notified when the last day fails too;
+  meanwhile the submission stays ungraded and listed under "Needs
+  attention". "None" keeps the behaviour of 1.1.1. A new site starts with 3
+  days. A site that upgrades starts with "None": the upgrade stores it, so
+  the tutors are told as before until the administrator chooses a number of
+  days, in the activities that existed and in those created later. Learners
+  who have not accepted the AI policy, and work the AI cannot read, are not
+  retried: the tutors are told at once, as before. A fallback
   task that finds the fallback no longer usable (the provider was removed,
   AI was turned off in the course, or the teacher unticked the option) tells
   the tutors too, once, instead of stopping without a word: a daily retry,

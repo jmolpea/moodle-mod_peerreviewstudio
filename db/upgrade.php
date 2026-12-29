@@ -600,5 +600,16 @@ function xmldb_peerreviewstudio_upgrade(int $oldversion): bool {
         upgrade_mod_savepoint(true, 2026122900, 'peerreviewstudio');
     }
 
+    if ($oldversion < 2026122901) {
+        // The daily retries of the AI fallback are new in 1.2.0 and start at
+        // 3 days on new sites only. A site that upgrades keeps telling the
+        // tutors as soon as the fallback gives up, as it did, until its
+        // administrator chooses a number of days.
+        require_once(__DIR__ . '/upgradelib.php');
+        mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries();
+
+        upgrade_mod_savepoint(true, 2026122901, 'peerreviewstudio');
+    }
+
     return true;
 }

@@ -16,6 +16,8 @@
 
 namespace mod_peerreviewstudio;
 
+use mod_peerreviewstudio\task\ai_fallback_review_task;
+
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
@@ -24,6 +26,8 @@ require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
 
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('mod_peerreviewstudio_upgrade_ai_scale_fix_time')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_peerreviewstudio_upgrade')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('xmldb_peerreviewstudio_install')]
 /**
  * Tests for the upgrade helpers.
@@ -33,6 +37,8 @@ require_once($CFG->dirroot . '/mod/peerreviewstudio/locallib.php');
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers      ::mod_peerreviewstudio_upgrade_show_reviewed_work_in_existing_activities
  * @covers      ::mod_peerreviewstudio_upgrade_ai_scale_fix_time
+ * @covers      ::mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries
+ * @covers      ::xmldb_peerreviewstudio_upgrade
  * @covers      ::xmldb_peerreviewstudio_install
  */
 final class upgradelib_test extends \advanced_testcase {
@@ -159,5 +165,59 @@ final class upgradelib_test extends \advanced_testcase {
         $this->assertSame(3, (int)$defaults['aifallbackdailyretries']);
         // What existed before keeps its name and its default.
         $this->assertSame(0, (int)$defaults['allowshowreviewedwork']);
+    }
+
+    public function test_a_new_site_starts_with_three_days_of_fallback_retries(): void {
+        $this->resetAfterTest();
+
+        // The test site was installed with this code: Moodle wrote the default of the setting.
+        $this->assertSame('3', get_config('mod_peerreviewstudio', 'aifallbackdailyretries'));
+        $this->assertSame(3, ai_fallback_review_task::daily_retries());
+    }
+
+    public function test_a_site_that_upgrades_from_1_1_1_keeps_the_fallback_without_daily_retries(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/adminlib.php');
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/peerreviewstudio/db/upgrade.php');
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        // The site as 1.1.1 left it: the setting does not exist.
+        unset_config('aifallbackdailyretries', 'mod_peerreviewstudio');
+        set_config('version', 2026122800, 'mod_peerreviewstudio');
+
+        $this->assertTrue(xmldb_peerreviewstudio_upgrade(2026122800));
+
+        // The tutors are told as soon as the fallback gives up, as in 1.1.1.
+        $this->assertSame('0', get_config('mod_peerreviewstudio', 'aifallbackdailyretries'));
+        $this->assertSame(0, ai_fallback_review_task::daily_retries());
+        $this->assertGreaterThanOrEqual(2026122901, (int)get_config('mod_peerreviewstudio', 'version'));
+
+        // After the upgrade Moodle writes the default of every setting that has no value: this one has it.
+        $page = admin_get_root(true, true)->locate('modsettingpeerreviewstudio');
+        admin_apply_default_settings($page, false);
+        $this->assertSame('0', get_config('mod_peerreviewstudio', 'aifallbackdailyretries'));
+        $this->assertSame(0, ai_fallback_review_task::daily_retries());
+        // The default the page offers is still the one of a new site.
+        $defaults = [];
+        foreach ($page->settings as $setting) {
+            $defaults[$setting->name] = $setting->get_defaultsetting();
+        }
+        $this->assertSame(3, (int)$defaults['aifallbackdailyretries']);
+    }
+
+    public function test_the_upgrade_keeps_a_number_of_daily_retries_that_is_already_stored(): void {
+        $this->resetAfterTest();
+
+        foreach ([0, 3, 5] as $days) {
+            set_config('aifallbackdailyretries', $days, 'mod_peerreviewstudio');
+            $this->assertFalse(mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries());
+            $this->assertSame((string)$days, get_config('mod_peerreviewstudio', 'aifallbackdailyretries'));
+        }
+
+        unset_config('aifallbackdailyretries', 'mod_peerreviewstudio');
+        $this->assertTrue(mod_peerreviewstudio_upgrade_keep_fallback_without_daily_retries());
+        $this->assertSame('0', get_config('mod_peerreviewstudio', 'aifallbackdailyretries'));
     }
 }
