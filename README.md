@@ -42,6 +42,11 @@ replaced, and tutors follow everything from a dashboard where they can step in.
   provider the site has set up: grades each submission (blended with the
   peer average by a configurable weight) and assesses the quality of each
   review. Prompts are per activity.
+- **Optional functions**, each a site setting that is off by default: a
+  check that tells tutors whether the matching can work out with the
+  enrolled learners and the settings of the activity, and why not when it
+  cannot; resuming an abandoned AI grading when a new review arrives; and
+  copying the rubric of another activity after seeing it.
 - **Moodle integration**: activity completion rules (submit; complete the
   required reviews), calendar and timeline deadlines, activity dates,
   notifications, groups and groupings, course reset, backup and restore with
@@ -118,9 +123,12 @@ page that tests it. Teachers then enable AI review per activity.
   names or emails to what is sent.
 - Learners see a notice in the activity when AI review is enabled.
 - With the AI fallback enabled, a submission nobody reviewed is graded by the
-  AI. If the AI cannot grade it (the learner has not accepted the AI policy,
-  the work cannot be read, or the provider keeps failing), the tutors are
-  notified instead.
+  AI. If the learner has not accepted the AI policy or the work cannot be
+  read, the tutors are notified instead. If the provider keeps failing, the
+  fallback tries again by itself once a day (3 days by default, 0 to 7 in the
+  plugin settings) and the tutors are notified after the last of those days.
+- An AI answer is only kept when it carries a grade from 0 to 100 and a
+  comment. Anything else is asked again, a bounded number of times.
 - The model must be able to answer with a small JSON object. Current chat
   models do; the test page confirms it for the model the site uses.
 

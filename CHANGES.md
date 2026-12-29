@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.2.0 (2026-12-29)
+
+No database table or field changes. Settings, capabilities, web services and
+stored data keep their names and values. The three new functions are site
+settings, all off after installing and after upgrading.
+
+### Changed
+- **An AI answer with a grade and no comment is asked again.** A grade that
+  comes without feedback (missing, empty or only spaces) used to be stored
+  and released with an empty comment. It is now a failed evaluation, like an
+  answer outside the scale: the task asks again with the usual waits and
+  stores nothing meanwhile. The retries are bounded as before (about an
+  hour; several hours when the request limit was reached). This is a
+  correction and has no setting.
+- **The AI fallback tries again by itself once a day before the tutors are
+  told.** When the provider keeps failing or keeps answering without a valid
+  grade and a comment, the fallback used to give up after its short retries
+  and notify the tutors. It now queues itself for the next day, with a new
+  round of short retries, for the number of days set in the new site setting
+  "Days the AI fallback tries again by itself before the tutors are told"
+  (0 to 7; 3 by default, also on sites that upgrade). The tutors are only
+  notified when the last day fails too; meanwhile the submission stays
+  ungraded and listed under "Needs attention". "None" keeps the behaviour of
+  1.1.1. Learners who have not accepted the AI policy, and work the AI cannot
+  read, are not retried: the tutors are told at once, as before. The
+  fallback itself is still off unless the teacher turned it on.
+
+### Added
+- **List of AI grades of exactly 100 or 0 from before 1.1.1.** Until 1.1.1 an
+  AI answer outside the scale was stored as 100 or as 0. The tutor dashboard
+  now shows, closed and only in activities that have any, the submissions
+  whose AI grade is exactly 100 or 0 and was stored before the site reached
+  1.1.1, with a link to each. It is a list to look at: nothing is
+  recalculated, and it cannot tell a cut grade from a deserved one. At most
+  100 rows are listed. The upgrade records when the site reached 1.1.1.
+- **Optional, off by default: whether the matching can work out.** Site
+  setting "Show tutors whether the matching can work out". The tutor
+  dashboard shows a calculation with the enrolled learners (and with those
+  who have submitted) and the settings of the activity, and says why
+  everybody cannot get their reviews when they cannot: too few learners,
+  groups that are too small for the group rule, reciprocal reviews avoided
+  with too few classmates, or more reviews to complete than each submission
+  receives. It matches nobody and stores nothing.
+- **Optional, off by default: resume an abandoned AI grading.** Site setting
+  "Resume an abandoned AI grading when a new review arrives". When the AI
+  grading of a submission was abandoned because the provider kept failing,
+  each later peer review asks for it again. It never acts on a timer and it
+  does not resume the AI assessment of a review.
+- **Optional, off by default: copy the rubric of another activity.** Site
+  setting "Copy the rubric of another activity". Whoever can edit an
+  activity finds the option in its menu, chooses another Peer Review Studio
+  activity they can also edit, sees its rubric and confirms. The copy
+  replaces the whole rubric and is refused once reviews have been made with
+  the current one.
+
 ## 1.1.1 (2026-12-28)
 
 No database change. Settings, capabilities and stored data are untouched.

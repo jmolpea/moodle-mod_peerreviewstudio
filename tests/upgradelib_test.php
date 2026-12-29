@@ -141,4 +141,23 @@ final class upgradelib_test extends \advanced_testcase {
         $this->assertTrue(xmldb_peerreviewstudio_install());
         $this->assertEqualsWithDelta(time(), (int)get_config('mod_peerreviewstudio', 'aiscalefixtime'), 5);
     }
+
+    public function test_the_new_site_settings_are_off_and_three_days_of_retries_by_default(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/adminlib.php');
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $defaults = [];
+        foreach (admin_get_root(true, true)->locate('modsettingpeerreviewstudio')->settings as $setting) {
+            $defaults[$setting->name] = $setting->get_defaultsetting();
+        }
+
+        $this->assertSame(0, (int)$defaults['matchingcheck']);
+        $this->assertSame(0, (int)$defaults['airesumeabandoned']);
+        $this->assertSame(0, (int)$defaults['rubriccopy']);
+        $this->assertSame(3, (int)$defaults['aifallbackdailyretries']);
+        // What existed before keeps its name and its default.
+        $this->assertSame(0, (int)$defaults['allowshowreviewedwork']);
+    }
 }
