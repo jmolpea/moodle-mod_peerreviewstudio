@@ -44,7 +44,10 @@ class matching_check {
     }
 
     /**
-     * The check as the tutor dashboard shows it, or null while the site setting is off.
+     * The check as the tutor dashboard shows it to the current user.
+     *
+     * Null while the site setting is off, and for a tutor who cannot see
+     * every group of an activity in separate groups mode.
      *
      * @param \stdClass $activity Activity record.
      * @param \stdClass|\cm_info $cm Course module.
@@ -52,7 +55,16 @@ class matching_check {
      * @return array|null As returned by {@see self::for_activity()}.
      */
     public static function for_dashboard(\stdClass $activity, $cm, \context_module $context): ?array {
-        return self::is_enabled() ? self::for_activity($activity, $cm, $context) : null;
+        if (!self::is_enabled()) {
+            return null;
+        }
+        // The figures count every learner of the activity. In separate
+        // groups mode a tutor who may only see some groups is shown nothing
+        // about the others, so they do not get the card.
+        if (groups_get_activity_groupmode($cm) == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups', $context)) {
+            return null;
+        }
+        return self::for_activity($activity, $cm, $context);
     }
 
     /**

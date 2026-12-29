@@ -219,6 +219,35 @@ final class matching_check_test extends \advanced_testcase {
         $this->assertIsArray(matching_check::for_dashboard($activity, $cm, $context));
     }
 
+    public function test_a_tutor_limited_to_some_groups_is_not_shown_figures_of_the_whole_activity(): void {
+        $this->resetAfterTest();
+        set_config('matchingcheck', 1, 'mod_peerreviewstudio');
+        $generator = $this->getDataGenerator();
+        $plugingenerator = $generator->get_plugin_generator('mod_peerreviewstudio');
+        $course = $generator->create_course();
+        $separate = $plugingenerator->create_instance(['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $visible = $plugingenerator->create_instance(['course' => $course->id, 'groupmode' => VISIBLEGROUPS]);
+        $tutor = $generator->create_and_enrol($course, 'teacher');
+        $editor = $generator->create_and_enrol($course, 'editingteacher');
+        $check = static function (\stdClass $instance) use ($course, $plugingenerator): ?array {
+            $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+            return matching_check::for_dashboard(
+                $plugingenerator->get_activity($instance),
+                $cm,
+                \context_module::instance($cm->id)
+            );
+        };
+
+        // A non-editing teacher cannot see every group in separate groups mode.
+        $this->setUser($tutor);
+        $this->assertNull($check($separate));
+        $this->assertIsArray($check($visible));
+
+        // Whoever sees all the groups gets the card.
+        $this->setUser($editor);
+        $this->assertIsArray($check($separate));
+    }
+
     public function test_an_activity_is_checked_with_its_learners_its_settings_and_its_groups(): void {
         global $DB, $PAGE;
 
