@@ -24,8 +24,15 @@ settings, all off after installing and after upgrading.
   notified when the last day fails too; meanwhile the submission stays
   ungraded and listed under "Needs attention". "None" keeps the behaviour of
   1.1.1. Learners who have not accepted the AI policy, and work the AI cannot
-  read, are not retried: the tutors are told at once, as before. The
-  fallback itself is still off unless the teacher turned it on.
+  read, are not retried: the tutors are told at once, as before. A daily
+  retry that finds the fallback no longer usable (the provider was removed,
+  AI was turned off in the course, or the teacher unticked the option) tells
+  the tutors too, instead of stopping without a word. Once a teacher has set
+  the grade the fallback does nothing, also when that happens while the AI is
+  answering: nothing is stored and the learner is not told again. Each task
+  carries the time of its escalation, so a submission that is sent back to
+  matching and escalated again is retried by one chain only. The fallback
+  itself is still off unless the teacher turned it on.
 
 ### Added
 - **List of AI grades of exactly 100 or 0 from before 1.1.1.** Until 1.1.1 an
@@ -41,8 +48,12 @@ settings, all off after installing and after upgrading.
   who have submitted) and the settings of the activity, and says why
   everybody cannot get their reviews when they cannot: too few learners,
   groups that are too small for the group rule, reciprocal reviews avoided
-  with too few classmates, or more reviews to complete than each submission
-  receives. It matches nobody and stores nothing.
+  with too few classmates (each learner, or a group as a whole: with that
+  option two learners are matched once at most, so a group needs as many
+  pairs as reviews), or more reviews to complete than each submission
+  receives. It matches nobody and stores nothing. In separate groups mode a
+  tutor who cannot see every group is not shown it, because it counts all
+  the learners of the activity.
 - **Optional, off by default: resume an abandoned AI grading.** Site setting
   "Resume an abandoned AI grading when a new review arrives". When the AI
   grading of a submission was abandoned because the provider kept failing,
@@ -53,7 +64,10 @@ settings, all off after installing and after upgrading.
   activity finds the option in its menu, chooses another Peer Review Studio
   activity they can also edit, sees its rubric and confirms. The copy
   replaces the whole rubric and is refused once reviews have been made with
-  the current one.
+  the current one; a review handed in while the rubric is being replaced
+  undoes the copy. Up to 200 activities are offered: those of the same
+  course, then those of the courses the person is enrolled in, then the rest
+  of the site, of which at most 1000 are examined.
 
 ## 1.1.1 (2026-12-28)
 
